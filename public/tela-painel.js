@@ -1,12 +1,13 @@
 // Aba Painel: o relatório que a gerência acompanha (pedido do Filipe em 12/11/2026; segunda versão no mesmo dia, porque a
-// primeira "ficou muito basica"). Usa a largura toda, em duas colunas: os números do período, o ritmo dos contatos ao lado dos
-// tipos de contato e da temperatura por etapa, os leads em cada etapa, funil e tempo em cada etapa, atividade, onde rende,
-// e o que precisa de atenção. Uma pessoa só faz a captação, então não há placar por pessoa.
-// Os números vêm prontos do banco (public.painel_gerencial); os textos e as contas pequenas, de painel.js.
-import { painelGerencial } from './crm.js'
-import { comparar, conversoes, duracao, grade, nivel, PERIODOS, parados, periodo, rotuloBalde, semContato, taxa } from './painel.js'
+// primeira "ficou muito basica"). Usa a largura toda, em duas colunas: os números do período, o calendário dos contatos ao
+// lado dos tipos de contato e da temperatura por etapa, os leads em cada etapa, funil e tempo em cada etapa, atividade,
+// onde rende, e o que precisa de atenção. Uma pessoa só faz a captação, então não há placar por pessoa.
+// Os números vêm prontos do banco (public.painel_gerencial e, para o calendário, public.contatos_por_dia e
+// public.contatos_do_dia); os textos e as contas pequenas, de painel.js.
+import { contatosDoDia, contatosPorDia, painelGerencial } from './crm.js'
+import { calendario, comparar, conversoes, dataLonga, diaSp, duracao, nivel, PERIODOS, parados, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from './painel.js'
 import { ROTULOS as R } from './rotulos.js'
-import { $, esqueleto, estado, h, icone } from './ui.js'
+import { $, esqueleto, estado, fecharDialogo, h, icone } from './ui.js'
 
 const numero = (n) => n.toLocaleString('pt-BR')
 const plural = (n, um, varios) => `${numero(n)} ${n === 1 ? um : varios}`
@@ -15,8 +16,7 @@ const ORIGEM = { maps: 'Google Maps', receita: 'Prospecção por CNPJ', manual: 
 const POR = { day: 'por dia', week: 'por semana', month: 'por mês' }
 const EM_ANDAMENTO = ['novo', 'contato', 'qualificado', 'proposta', 'negociacao']
 const TODAS = [...EM_ANDAMENTO, 'ganho', 'perdido']
-const DIAS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
-const DIAS_INTEIROS = ['segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado', 'domingo']
+const SEMANA = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 const LOCAIS_VISIVEIS = 8
 const dias = (d) => duracao(d * 24)
 
@@ -49,24 +49,29 @@ export async function carregarPainel({ abrirLead: abrir }) {
   corpo.setAttribute('aria-busy', 'true')
   const meu = ++pedido
   try {
-    const p = await painelGerencial(per)
+    // sem o calendário (migration ainda não rodou, ou a rede falhou), o resto do Painel aparece e o quadro dele avisa
+    const [p, dias] = await Promise.all([painelGerencial(per), contatosPorDia(per).catch(() => null)])
     if (meu !== pedido) return
+    // o ritmo dos contatos é o primeiro gráfico (pedido do Filipe): já na primeira tela, logo abaixo dos números
+    const ritmo = blocoRitmo(p, per, dias)
     corpo.replaceChildren(
       ...[
         // a função antiga do banco não traz os cortes novos: avisa em vez de desenhar zero
         !p.pipeline && largo(estado({ titulo: 'Faltam os números novos do painel', texto: 'O CRM online ainda está com a versão anterior do painel: alguns quadros não aparecem. Fale com o administrador do sistema.' })),
         blocoManchete(p, per),
-        // o ritmo dos contatos é o primeiro gráfico (pedido do Filipe): já na primeira tela, logo abaixo dos números
-        blocoRitmo(p, per),
-        // dois quadros curtos empilhados ao lado do ritmo, para nenhum esticar com espaço vazio
-        h('div', { class: 'pn-pilha' }, blocoTipos(p, per), blocoTemperatura(p)),
+        ritmo,
+        // dois quadros curtos empilhados ao lado do calendário, para nenhum esticar com espaço vazio; com o calendário na
+        // largura toda, ficam lado a lado
+        ritmo.classList.contains('pn-largo') ? [blocoTipos(p, per), blocoTemperatura(p)] : h('div', { class: 'pn-pilha' }, blocoTipos(p, per), blocoTemperatura(p)),
         blocoEtapas(p),
         blocoFunil(p, per),
         blocoTempo(p, per),
         blocoAtividade(p, per),
         blocoOndeRende(p),
         largo(blocoAtencao(p)),
-      ].filter(Boolean),
+      ]
+        .flat()
+        .filter(Boolean),
     )
     corpo.classList.toggle('chegou', !desenhado)
     desenhado = true
@@ -88,13 +93,15 @@ function ligar() {
       h('button', { type: 'button', 'data-periodo': chave, 'aria-pressed': 'false', onclick: () => escolher(chave) }, p.rotulo),
     ),
   )
-  // gráfico de colunas: uma parada de Tab só; as setas andam de coluna em coluna
+  // gráfico de colunas e calendário: uma parada de Tab só; as setas andam de coluna em coluna, ou de dia em dia
+  // (para cima e para baixo, de semana em semana, também entre os meses)
   $('#painel-corpo').addEventListener('keydown', (e) => {
-    const atual = e.target.closest?.('.pn-barras > li')
+    const atual = e.target.closest?.('.pn-barras > li, .pn-meses button.pn-dia')
     if (!atual) return
-    const todas = [...atual.parentElement.children]
+    const coluna = atual.matches('li')
+    const todas = coluna ? [...atual.parentElement.children] : [...atual.closest('.pn-meses').querySelectorAll('button.pn-dia')]
     const i = todas.indexOf(atual)
-    const j = { ArrowLeft: i - 1, ArrowRight: i + 1, Home: 0, End: todas.length - 1 }[e.key]
+    const j = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: coluna ? null : i - 7, ArrowDown: coluna ? null : i + 7, Home: 0, End: todas.length - 1 }[e.key]
     if (j == null || !todas[j]) return
     e.preventDefault()
     for (const li of todas) li.tabIndex = -1
@@ -372,55 +379,149 @@ function colunas(titulo, serie, campo, unidade, per) {
   )
 }
 
-// ---------- ritmo: dia da semana e hora ----------
-function blocoRitmo(p, per) {
-  if (!p.ritmo) return null
-  const g = grade(p.ritmo)
-  const porDia = g.map((d) => d.reduce((s, v) => s + v, 0))
-  const porHora = g[0].map((_, hr) => g.reduce((s, d) => s + d[hr], 0))
-  const total = porDia.reduce((s, v) => s + v, 0)
-  if (!total) return secao('pn-ritmo', 'Ritmo dos contatos', null, estado({ titulo: `Nenhum contato ${per.frase}`, texto: 'Aqui aparecem os dias da semana e as horas em que os contatos são feitos.' }))
-  const max = Math.max(...g.flat())
-  const diaForte = porDia.indexOf(Math.max(...porDia))
-  const horaForte = porHora.indexOf(Math.max(...porHora))
-  const ativos = p.atual.dias_com_contato
-  const resumo = `${numero(total)} ${per.frase}`
+// ---------- ritmo: um calendário com os contatos de cada dia ----------
+// Pedido do Filipe em 02/12/2026, no lugar do mapa de calor de dia da semana por hora: cada dia é uma caixa, mais azul
+// quanto mais contatos, e o clique abre a lista do que foi feito no dia. Os dias vêm de public.contatos_por_dia.
+function blocoRitmo(p, per, dias) {
+  const titulo = 'Ritmo dos contatos'
+  if (!dias)
+    return secao(
+      'pn-ritmo',
+      titulo,
+      null,
+      estado({
+        tipo: 'erro',
+        titulo: 'O calendário dos contatos não carregou',
+        texto: 'Pode ser a internet ou o CRM online ainda sem a versão nova do Painel. Se continuar, fale com o administrador do sistema.',
+        acao: h('button', { type: 'button', onclick: () => carregarPainel({ abrirLead }) }, 'Tentar de novo'),
+      }),
+    )
+  const r = resumoDias(dias)
+  if (!r.total) return secao('pn-ritmo', titulo, null, estado({ titulo: `Nenhum contato ${per.frase}`, texto: 'Aqui aparece um calendário com quantos contatos foram feitos em cada dia.' }))
+  const meses = calendario(diaSp(p.periodo.de), diaSp(p.periodo.ate), dias)
+  const ultimo = meses.flatMap((m) => m.dias).findLast((d) => d.dentro)?.dia
+  const resumo = `${plural(r.total, 'contato', 'contatos')} ${per.frase}`
   const leitura = h('span', { class: 'pn-leitura', 'aria-hidden': 'true' }, resumo)
-  return secao(
+  const bloco = secao(
     'pn-ritmo',
-    'Ritmo dos contatos',
-    `Em que dia da semana e em que hora os contatos foram feitos ${per.frase} (a hora informada na ficha, no horário de Brasília).`,
+    titulo,
+    `Quantos contatos foram registrados na ficha em cada dia ${per.frase}, no horário de Brasília. Clique num dia para ver o que foi feito.`,
     h(
       'p',
       { class: 'pn-pe pn-ritmo-resumo' },
-      ativos != null && [h('strong', {}, plural(ativos, 'dia', 'dias')), ' com contato, média de ', h('strong', {}, numero(Math.round((total / Math.max(ativos, 1)) * 10) / 10)), ' por dia trabalhado. '],
-      `Mais forte: ${DIAS_INTEIROS[diaForte]} (${numero(porDia[diaForte])}) e às ${horaForte}h (${numero(porHora[horaForte])}).`,
+      h('strong', {}, plural(r.ativos, 'dia', 'dias')),
+      ' com contato, média de ',
+      h('strong', {}, numero(r.media)),
+      ' por dia trabalhado. ',
+      `Mais forte: ${rotuloDia(r.forte.dia)} (${numero(r.forte.contatos)}).`,
     ),
     h(
       'figure',
-      { class: 'pn-calor-fig' },
+      { class: 'pn-cal-fig' },
       h('figcaption', {}, leitura),
       h(
         'div',
-        { class: 'pn-calor', 'aria-hidden': 'true', onpointerleave: () => leitura.replaceChildren(resumo) },
-        h('span', {}),
-        ...Array.from({ length: 24 }, (_, hr) => h('span', { class: 'pn-calor-hora' }, hr % 3 ? '' : `${hr}h`)),
-        h('span', {}),
-        ...g.flatMap((linha, d) => [
-          h('span', { class: 'pn-calor-dia' }, DIAS[d]),
-          ...linha.map((v, hr) =>
-            h('span', {
-              class: `pn-celula n${nivel(v, max)}`,
-              onpointerenter: () => leitura.replaceChildren(h('strong', {}, plural(v, 'contato', 'contatos')), ` ${DIAS_INTEIROS[d]}, das ${hr}h às ${hr + 1}h`),
-            }),
-          ),
-          h('span', { class: 'pn-calor-total' }, numero(porDia[d])),
-        ]),
+        {
+          class: 'pn-meses',
+          onpointerleave: () => leitura.replaceChildren(resumo),
+          onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(resumo),
+        },
+        meses.map((m) => folha(m, r.forte.contatos, ultimo, leitura)),
       ),
       legendaCalor('menos', 'mais contatos'),
     ),
-    emTabela(['Dia', ...Array.from({ length: 24 }, (_, hr) => `${hr}h`), 'Total'], g.map((linha, d) => [DIAS_INTEIROS[d], ...linha, porDia[d]])),
+    emTabela(['Dia', 'Contatos'], dias.map((d) => [`${rotuloDia(d.dia)}/${d.dia.slice(0, 4)}`, d.contatos])),
   )
+  // com mais de dois meses as folhas ficam lado a lado na largura toda
+  return meses.length > 2 ? largo(bloco) : bloco
+}
+
+// a folha de um mês: semana de segunda a domingo; o dia fora do período fica só com o número apagado, fora do leitor de tela
+function folha(m, max, ultimo, leitura) {
+  const id = `pn-mes-${m.dias[0].dia.slice(0, 7)}`
+  return h(
+    'div',
+    { class: 'pn-mes', role: 'group', 'aria-labelledby': id },
+    h('h4', { id }, m.titulo),
+    h(
+      'div',
+      { class: 'pn-mes-grade' },
+      SEMANA.map((d) => h('span', { class: 'pn-mes-sem', 'aria-hidden': 'true' }, d)),
+      Array.from({ length: m.vazios }, () => h('span', { 'aria-hidden': 'true' })),
+      m.dias.map((d) => (d.dentro ? botaoDia(d, max, ultimo, leitura) : h('span', { class: 'pn-dia pn-fora', 'aria-hidden': 'true' }, String(d.numero)))),
+    ),
+  )
+}
+
+// o calendário é uma parada de Tab só (o último dia): as setas andam de dia em dia e de semana em semana
+function botaoDia(d, max, ultimo, leitura) {
+  const qtd = plural(d.contatos, 'contato', 'contatos')
+  const mostrar = () => leitura.replaceChildren(h('strong', {}, qtd), ` em ${rotuloDia(d.dia)}`)
+  return h(
+    'button',
+    {
+      type: 'button',
+      class: `pn-dia n${nivel(d.contatos, max)}`,
+      tabindex: d.dia === ultimo ? '0' : '-1',
+      'aria-label': `${dataLonga(d.dia)}: ${d.contatos ? qtd : 'nenhum contato'}`,
+      onpointerenter: mostrar,
+      onfocus: mostrar,
+      onclick: (e) => abrirDia(d, e.currentTarget),
+    },
+    String(d.numero),
+  )
+}
+
+// ---------- janela do dia: o que foi feito, em ordem de horário ----------
+// Hora, tipo e lead; o texto do registro fica de fora, porque o Painel abre para todo membro ativo e o texto pode ter dado pessoal
+function abrirDia(d, botao) {
+  const dlg = $('#dlg-dia')
+  for (const b of botao.closest('.pn-meses').querySelectorAll('.pn-dia[tabindex="0"]')) b.tabIndex = -1
+  botao.tabIndex = 0
+  const resumo = h('p', { class: 'muted', id: 'dia-resumo' }, `${plural(d.contatos, 'contato', 'contatos')}, no horário de Brasília`)
+  const corpo = h('div', { class: 'pn-dia-corpo' })
+  dlg.replaceChildren(
+    h(
+      'header',
+      { class: 'drawer-topo' },
+      h('div', {}, h('h2', { id: 'dia-titulo' }, dataLonga(d.dia)), resumo),
+      h('button', { type: 'button', class: 'fechar', 'aria-label': 'Fechar', onclick: () => fecharDialogo(dlg) }, icone('x', 20)),
+    ),
+    corpo,
+  )
+  dlg.addEventListener('close', () => botao.isConnected && botao.focus(), { once: true })
+  dlg.showModal()
+  dlg.querySelector('.fechar').focus()
+  if (d.contatos) listarDia(d, corpo, resumo)
+  else corpo.replaceChildren(estado({ titulo: 'Nenhum contato neste dia', texto: 'Os contatos registrados na ficha do lead aparecem aqui, com a hora e o tipo.' }))
+}
+
+async function listarDia(d, corpo, resumo) {
+  corpo.replaceChildren(esqueleto('bloco'))
+  try {
+    const lista = await contatosDoDia(d.dia)
+    // outro dia foi aberto, ou a janela fechou, antes de a resposta chegar
+    if (!corpo.isConnected) return
+    resumo.textContent = `${plural(lista.length, 'contato', 'contatos')}, no horário de Brasília`
+    corpo.replaceChildren(
+      lista.length
+        ? h(
+            'div',
+            { class: 'tabela-wrap' },
+            h(
+              'table',
+              { class: 'tabela pn-dia-tabela' },
+              h('caption', { class: 'sr-only' }, `Contatos de ${dataLonga(d.dia)}, em ordem de horário`),
+              h('thead', {}, h('tr', {}, h('th', { scope: 'col' }, 'Hora'), h('th', { scope: 'col' }, 'Tipo'), h('th', { scope: 'col' }, 'Lead'))),
+              h('tbody', {}, lista.map((c) => h('tr', {}, h('td', { class: 'pn-hora' }, c.hora), h('td', {}, R.tipo[c.tipo] ?? c.tipo), h('td', {}, c.lead)))),
+            ),
+          )
+        : estado({ titulo: 'Nenhum contato neste dia', texto: 'O registro deste dia pode ter sido excluído do histórico.' }),
+    )
+  } catch (err) {
+    if (!corpo.isConnected) return
+    corpo.replaceChildren(estado({ tipo: 'erro', titulo: 'A lista do dia não carregou', texto: err.message, acao: h('button', { type: 'button', onclick: () => listarDia(d, corpo, resumo) }, 'Tentar de novo') }))
+  }
 }
 
 const legendaCalor = (de, ate) =>
