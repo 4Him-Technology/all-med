@@ -214,6 +214,12 @@ Cantos de 12px em cartões e painéis, 8px em botões e campos, pílula (99px) e
 - Nas pesquisas, o cliente reconhecido some do mapa e das buscas do PC; na Prospecção leva a etiqueta "Cliente ativo" em verde (o mesmo de "No kanban": já é ganho) no lugar da caixa de marcar.
 - Largura máxima de 1100px, alinhada à esquerda.
 
+### Kanban
+- Uma coluna por etapa, com a contagem no topo; o cartão tem o nome, a categoria, a etiqueta de temperatura, a nota e o último contato. Arrastar muda a etapa; pelo teclado, Enter abre a ficha e as setas para os lados movem o lead de coluna.
+- **Filtro de temperatura** (pedido do Filipe em 02/12/2026): acima das colunas, o rótulo "Temperatura" e três botões em pílula, Quentes, Mornos e Frios, com a bolinha na cor da etiqueta do cartão. São os mesmos botões dos segmentos do Google Maps: ligado fica petróleo suave, com aria-pressed. Um ligado por vez; clicar de novo no ligado mostra todos. O filtro vale até recarregar a página.
+- O filtro vai na consulta ao CRM online, não só nos 1000 leads já carregados, e as contagens das colunas contam só a temperatura escolhida. A linha cinza acima das colunas diz quantos ele mostra e como voltar ("Mostrando 12 leads quentes. Clique de novo em Quentes para ver todos."). Sem lead da temperatura, o bloco de estado "Nenhum lead quente no kanban" diz para marcar a temperatura na ficha ou clicar de novo no botão, e as colunas vazias continuam embaixo.
+- Trocar de filtro depressa não deixa a resposta antiga desenhar a temperatura errada. No celular os botões têm 44px de altura e cabem numa linha.
+
 ### Painel
 - Primeira aba de quem entra, para todo membro ativo (o Painel não está na lista de acessos). Usa a largura toda da tela numa grade de duas colunas (uma abaixo de 1.100px): quadros largos (os números do período, leads em cada etapa, atividade, onde rende, precisa de atenção) ocupam as duas, e os outros vão em pares. O primeiro gráfico é o ritmo dos contatos, logo abaixo dos números, ao lado de tipos de contato e temperatura empilhados; depois funil ao lado de tempo em cada etapa. Nenhum cartão dentro de outro; as tabelas de dentro levam só o contorno de areia.
 - **Período:** uma linha acima de tudo, com cinco botões num grupo branco (7 dias, 30 dias, 90 dias, 12 meses, Desde o começo); o escolhido fica petróleo suave, com aria-pressed, e o navegador lembra a escolha. À direita, "Atualizado às 14:38". O período vale para os números do topo, o funil, o tempo em cada etapa, a atividade e o ritmo; Leads em cada etapa, Onde rende e Precisa de atenção dizem na nota cinza que são de hoje ou desde o começo.
@@ -262,7 +268,7 @@ Cantos de 12px em cartões e painéis, 8px em botões e campos, pílula (99px) e
 ### Do:
 - **Do** usar o petróleo #2f6b80 só para ação, foco e o que está marcado.
 - **Do** mandar várias de uma vez pela barra de lote em toda lista de empresas.
-- **Do** manter o kanban como está; telas novas não mexem nele.
+- **Do** manter o kanban como está; telas novas não mexem nele (a única mudança pedida foi o filtro de temperatura, em 02/12/2026).
 - **Do** animar só mudança de estado, de 140 a 220ms com ease-out, e nada quando a ação vem do teclado.
 
 ### Don't:
