@@ -327,6 +327,17 @@ Para ver o que foi excluído: no **SQL Editor**, `select a.*, l.nome from public
 
 Para voltar atrás: no topo da migration há um script de volta (as linhas que começam com `-- drop`, `-- create` e `-- alter`); rode essas linhas sem o `-- ` do começo, rode de novo a função `public.painel_gerencial` da `20261116200000_varias_empresas.sql` trocando `create function` por `create or replace function` (só o bloco dela, até `$fn$;`) e reverta o PR. Os registros excluídos voltam a aparecer.
 
+## Calendário dos contatos no Painel
+
+O quadro "Ritmo dos contatos" do Painel vira um calendário: uma caixa por dia, mais azul quanto mais contatos, e o clique no dia abre a lista do que foi feito nele (hora, tipo e lead, sem o texto do registro). Não precisa mexer no PC.
+
+1. **Banco:** em **SQL Editor**, numa consulta nova, cole o conteúdo de `supabase/migrations/20261202120000_calendario_contatos.sql` e clique em **Run**. Ela precisa da `20261116210000_excluir_atendimento.sql` (seção "Excluir registro do histórico"), que já rodou. Só cria duas funções de leitura (`public.contatos_por_dia` e `public.contatos_do_dia`), com o mesmo acesso do Painel; não muda tabela nem dado, roda em segundos e pode rodar de novo sem erro.
+2. **Site:** aprove o PR no GitHub (o site atualiza sozinho).
+
+Rode o banco antes de aprovar o PR. Se o site for atualizado antes, o Painel abre normal e só o quadro do calendário avisa "O calendário dos contatos não carregou", com "Tentar de novo"; depois de rodar a migration, ele aparece.
+
+Para voltar atrás: primeiro reverta o PR no GitHub (o site volta ao mapa de calor, que não usa as funções novas); só depois, no **SQL Editor**, rode as duas linhas de `drop function` do topo da migration, sem o `-- ` do começo. Nenhum dado se perde, porque as funções só leem.
+
 ## Atualizar o sistema
 
 ```powershell

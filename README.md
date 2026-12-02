@@ -156,7 +156,7 @@ A aba Painel é a primeira tela de quem entra, e abre para toda a equipe: o rela
 O que aparece, nesta ordem:
 
 - **Os números do período** (7, 30 ou 90 dias, 12 meses ou desde o começo), sem frase em cima: contatos feitos, dias com contato, leads novos, avanços de etapa, ganhos (e perdidos), arquivados, tempo até o primeiro contato (mediana), empresas novas encontradas no Google Maps e leads parados há mais de 7 dias, cada um com a diferença para o período anterior do mesmo tamanho (menos arquivados e parados, que não têm lado bom ou ruim).
-- **Ritmo dos contatos:** o primeiro gráfico, logo abaixo dos números: mapa de calor por dia da semana e hora, dias com contato e média por dia trabalhado; ao lado, os tipos de contato (ligação, WhatsApp...) e a temperatura por etapa.
+- **Ritmo dos contatos:** o primeiro gráfico, logo abaixo dos números: um calendário com uma folha por mês do período, em que cada dia é uma caixa mais azul quanto mais contatos teve, com os dias com contato, a média por dia trabalhado e o dia mais forte. O clique num dia abre no meio da tela a lista do que foi feito nele, em ordem de horário: hora, tipo e lead, sem o texto do registro (o Painel abre para todo membro ativo e o texto pode ter dado pessoal). Ao lado, os tipos de contato (ligação, WhatsApp...) e a temperatura por etapa; com mais de dois meses, o calendário ocupa a largura toda e os dois ficam lado a lado embaixo dele. Os dias vêm de `public.contatos_por_dia` e a lista do dia de `public.contatos_do_dia` (migration `20261202120000_calendario_contatos.sql`), com a mesma regra e o mesmo acesso do Painel.
 - **Leads em cada etapa** (hoje): quantos estão em Novo, Em contato, Qualificado, Proposta, Negociação, Ganho e Perdido, a parte de cada etapa nos em andamento, a conversão de uma etapa para a seguinte (de todos os leads, desde o começo) e há quanto tempo os de cada etapa estão nela.
 - **Funil do período:** dos leads que entraram no período, quantos chegaram pelo menos até cada etapa, a conversão, a taxa de ganho e a tabela por origem (Google Maps, Prospecção por CNPJ, cadastro manual) com contato, qualificados, ganhos e perdidos.
 - **Tempo em cada etapa:** quanto tempo o lead fica em cada etapa antes de mudar (mediana das saídas no período) e o ciclo até o ganho (dias desde que o lead entrou e contatos até ser ganho).
@@ -164,7 +164,7 @@ O que aparece, nesta ordem:
 - **Onde rende** (desde o começo): das empresas do Google Maps, quantas viraram lead, tiveram contato, chegaram a Qualificado e foram ganhas, e a matriz segmento por local da busca.
 - **Precisa de atenção** (hoje): os leads em andamento por tempo sem contato (até 7, 8 a 14, 15 a 30 e mais de 30 dias) e os 10 parados há mais tempo (o nome abre a ficha).
 
-Regras das contas, testadas em [test/crm-sql.test.js](test/crm-sql.test.js) (períodos, textos e mapas de calor em [public/painel.js](public/painel.js), testados em [test/painel.test.js](test/painel.test.js)):
+Regras das contas, testadas em [test/crm-sql.test.js](test/crm-sql.test.js) (períodos, textos, mapas de calor e a montagem do calendário em [public/painel.js](public/painel.js), testados em [test/painel.test.js](test/painel.test.js)):
 
 - contato é atendimento registrado na ficha; mudar a etapa no kanban não conta;
 - lead arquivado sai dos números de leads; o contato feito nele continua contando;
