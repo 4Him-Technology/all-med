@@ -1048,3 +1048,105 @@ test('Histórico: membro não exclui, nem o que ele mesmo registrou; mudança de
     await db.exec('reset role')
   }
 })
+
+// ---------- calendário dos contatos do Painel (pedido do Filipe em 02/12/2026) ----------
+// Cada dia do período com quantos contatos teve e, num dia, o que foi feito. A regra é a do ritmo do Painel: só registro
+// manual (mudança de etapa não conta), sem o excluído, dos leads da empresa (arquivado inclusive), dia no horário de São Paulo.
+// Banco próprio com duas empresas; o cenário entra direto, como dona das tabelas, para escolher as datas.
+let bancoCalendario
+const calendarioPronto = () => (bancoCalendario ??= montarCalendario())
+async function montarCalendario() {
+  const b = new PGlite()
+  await b.exec(AUTH_SUPABASE)
+  await migrar(b)
+  // a migration roda de novo sem erro (no SQL Editor, quem rodou duas vezes não quebra nada)
+  await migrar(b, ARQUIVOS.filter((n) => n.endsWith('_calendario_contatos.sql')))
+  for (const [id, email] of [[ANA, 'ana@x.com'], [BRUNO, 'bruno@x.com'], [CARLA, 'carla@x.com'], [DANI, 'dani@x.com'], [GUI, 'gui@x.com']]) await b.query('insert into auth.users values ($1, $2)', [id, email])
+  // Bruno é membro ativo sem nenhuma tela marcada: o Painel abre para ele mesmo assim
+  await b.query(`insert into public.membros (user_id, email, nome, papel, ativo) values ($1, 'ana@x.com', 'Ana', 'admin', true), ($2, 'bruno@x.com', 'Bruno', 'membro', true), ($3, 'dani@x.com', 'Dani', 'membro', false)`, [ANA, BRUNO, DANI])
+  const c = (uid, sql, params) => comoEm(b, uid, sql, params)
+  const [{ id: B }] = await c(ANA, `insert into public.empresas (nome) values ('Empresa B') returning id`)
+  const A = (await b.query(`select id from public.empresas where nome = 'All Med'`)).rows[0].id
+  await b.query(`insert into public.membros (user_id, email, nome, papel, empresa_id) values ($1, 'gui@x.com', 'Gui', 'membro', $2)`, [GUI, B])
+  await b.query(
+    `insert into public.leads (id, user_id, nome, empresa_id, deleted_at) values
+      ($1, $4, 'Padaria Aurora', $5, null),
+      ($2, $4, 'Transportes Boa Viagem', $5, '2026-09-20T12:00:00Z'),
+      ($3, $4, 'Clínica da Empresa B', $6, null)`,
+    [L(1), L(2), L(3), ANA, A, B],
+  )
+  await b.query(
+    `insert into public.atendimentos (lead_id, user_id, tipo, descricao, data, deleted_at, deleted_by) values
+      ($1, $4, 'ligacao', 'oi', '2026-09-08T12:00:00Z', null, null),
+      ($1, $4, 'whatsapp', 'oi', '2026-09-08T20:15:00Z', null, null),
+      ($2, $4, 'email', 'oi', '2026-09-08T14:30:00Z', null, null),
+      ($1, $4, 'visita', 'oi', '2026-09-09T02:30:00Z', null, null),
+      ($1, $4, 'status', 'Status alterado de Novo para Em contato', '2026-09-08T13:00:00Z', null, null),
+      ($1, $4, 'reuniao', 'oi', '2026-09-10T13:00:00Z', null, null),
+      ($1, $4, 'outro', 'registro errado', '2026-09-10T15:00:00Z', '2026-09-11T12:00:00Z', $6),
+      ($1, $4, 'ligacao', 'oi', '2026-09-15T12:00:00Z', null, null),
+      ($3, $5, 'ligacao', 'oi', '2026-09-08T15:00:00Z', null, null)`,
+    [L(1), L(2), L(3), BRUNO, GUI, ANA],
+  )
+  return { b, A, B, c }
+}
+const porDia = async (uid, de, ate, empresa = null) => {
+  const { c } = await calendarioPronto()
+  return c(uid, 'select dia::text, contatos from public.contatos_por_dia($1, $2, $3)', [de, ate, empresa])
+}
+const doDia = async (uid, dia, empresa = null) => {
+  const { c } = await calendarioPronto()
+  return c(uid, 'select * from public.contatos_do_dia($1, $2)', [dia, empresa])
+}
+
+test('Calendário: contatos por dia no horário de São Paulo, só os registros manuais, sem o excluído e com os leads arquivados', async () => {
+  // dia 8: ligação às 9h, e-mail às 11h30 (lead arquivado), WhatsApp às 17h15 e a visita das 02h30 UTC do dia 9, que foi
+  // às 23h30 do dia 8 em São Paulo; a mudança de etapa não conta. Dia 10: a reunião; o registro excluído sai.
+  const esperado = [
+    { dia: '2026-09-08', contatos: 4 },
+    { dia: '2026-09-10', contatos: 1 },
+  ]
+  assert.deepEqual(await porDia(BRUNO, ...PERIODO), esperado)
+  const { A } = await calendarioPronto()
+  assert.deepEqual(await porDia(ANA, ...PERIODO, A), esperado)
+  // sem início, desde o começo; sem fim, até agora: entra a ligação do dia 15
+  assert.deepEqual(await porDia(BRUNO, null, null), [...esperado, { dia: '2026-09-15', contatos: 1 }])
+})
+
+test('Calendário: o que foi feito num dia, em ordem de horário, com a hora de Brasília, o tipo e o lead, sem o texto do registro', async () => {
+  assert.deepEqual(await doDia(BRUNO, '2026-09-08'), [
+    { hora: '09:00', tipo: 'ligacao', lead: 'Padaria Aurora' },
+    { hora: '11:30', tipo: 'email', lead: 'Transportes Boa Viagem' },
+    { hora: '17:15', tipo: 'whatsapp', lead: 'Padaria Aurora' },
+    { hora: '23:30', tipo: 'visita', lead: 'Padaria Aurora' },
+  ])
+  // o registro excluído do dia 10 fica de fora; dia sem contato vem vazio
+  assert.deepEqual(await doDia(BRUNO, '2026-09-10'), [{ hora: '10:00', tipo: 'reuniao', lead: 'Padaria Aurora' }])
+  assert.deepEqual(await doDia(BRUNO, '2026-09-09'), [])
+})
+
+test('Calendário: uma empresa não vê a outra, o administrador vê a que pedir e quem está fora recebe nada', async () => {
+  const { A, B, b } = await calendarioPronto()
+  assert.deepEqual(await porDia(GUI, ...PERIODO), [{ dia: '2026-09-08', contatos: 1 }])
+  assert.deepEqual(await doDia(GUI, '2026-09-08'), [{ hora: '12:00', tipo: 'ligacao', lead: 'Clínica da Empresa B' }])
+  // o membro pedindo a outra empresa não recebe nada
+  assert.deepEqual(await porDia(GUI, ...PERIODO, A), [])
+  assert.deepEqual(await doDia(GUI, '2026-09-08', A), [])
+  assert.deepEqual(await porDia(BRUNO, ...PERIODO, B), [])
+  // a administradora vê a empresa que pedir; com duas empresas, tem de dizer qual
+  assert.deepEqual(await porDia(ANA, ...PERIODO, B), [{ dia: '2026-09-08', contatos: 1 }])
+  assert.equal((await doDia(ANA, '2026-09-08', A)).length, 4)
+  assert.deepEqual(await porDia(ANA, ...PERIODO), [])
+  // desativado e quem não é da equipe não recebem nada, nem dizendo a empresa
+  for (const fora of [CARLA, DANI]) {
+    assert.deepEqual(await porDia(fora, ...PERIODO, A), [])
+    assert.deepEqual(await doDia(fora, '2026-09-08', A), [])
+  }
+  await b.exec('set role anon')
+  try {
+    await assert.rejects(b.query('select * from public.contatos_por_dia(null, null)'), /permission denied/)
+    await assert.rejects(b.query(`select * from public.contatos_do_dia('2026-09-08')`), /permission denied/)
+  } finally {
+    await b.exec('reset role')
+  }
+})
