@@ -74,6 +74,17 @@ export function resumoBusca(b) {
   return `${b.encontrados} ${b.encontrados === 1 ? 'encontrada' : 'encontradas'}${b.enviados ? ` · ${b.enviados} no kanban` : ''}`
 }
 
+// os botões do filtro de temperatura do kanban (pedido do Filipe em 02/12/2026), na ordem em que aparecem
+export const TEMPERATURAS_KANBAN = { quente: 'Quentes', morno: 'Mornos', frio: 'Frios' }
+
+// a linha acima das colunas: o corte dos leads mais recentes e, com o filtro ligado, quantos ele mostra e como ver todos
+export function avisoKanban({ temperatura, total, cortado, limite }) {
+  const varios = temperatura && TEMPERATURAS_KANBAN[temperatura].toLowerCase()
+  if (cortado) return `Mostrando os ${limite} leads ${varios ? `${varios} ` : ''}mexidos mais recentemente. Use a aba Leads para ver todos.`
+  if (!temperatura || !total) return null
+  return `Mostrando ${total} ${total === 1 ? `lead ${varios.slice(0, -1)}` : `leads ${varios}`}. Clique de novo em ${TEMPERATURAS_KANBAN[temperatura]} para ver todos.`
+}
+
 const MENSAGENS = {
   23505: 'Essa empresa já está no CRM',
   23514: 'Algum campo está com valor inválido (confira site, e-mails e tamanhos)',
