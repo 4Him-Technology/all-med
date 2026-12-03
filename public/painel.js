@@ -61,10 +61,9 @@ export const parados = (faixas) => faixas.de_8_a_14 + faixas.de_15_a_30 + faixas
 // tom do mapa de calor, de 1 a 5, pela parte do maior valor; zero fica 0 (sem cor), para não parecer pouco o que é nada
 export const nivel = (v, max) => (v > 0 && max > 0 ? Math.min(5, Math.max(1, Math.ceil((v / max) * 5))) : 0)
 
-// ---------- calendário dos contatos ----------
+// ---------- mapa dos contatos (o mapa de contribuições do GitHub) ----------
 // Os dias vão como 'AAAA-MM-DD' e as contas de data em UTC, para o fuso do navegador não mudar o dia nem o dia da semana
 const SP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' })
-const NOME_MES = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
 const DATA_LONGA = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
 const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 const utc = (dia) => new Date(`${dia}T00:00:00Z`)
@@ -76,21 +75,38 @@ export const diaSp = (instante) => SP.format(new Date(instante))
 export const rotuloDia = (dia) => `${DIAS_SEMANA[utc(dia).getUTCDay()]}, ${dia.slice(8, 10)}/${dia.slice(5, 7)}`
 export const dataLonga = (dia) => DATA_LONGA.format(utc(dia))
 
-// uma folha por mês do período: vazios são as casas antes do dia 1 numa semana de segunda a domingo;
-// cada dia diz se está no período e quantos contatos teve (o banco manda só os dias com contato)
-export function calendario(de, ate, contagens) {
+const domingo = (dia) => {
+  const d = utc(dia)
+  d.setUTCDate(d.getUTCDate() - d.getUTCDay())
+  return d
+}
+
+// a primeira coluna do mapa: o domingo 52 semanas antes da semana de hoje, para dar 53 colunas, como no GitHub
+export function inicioMapa(hoje) {
+  const d = domingo(hoje)
+  d.setUTCDate(d.getUTCDate() - 52 * 7)
+  return iso(d)
+}
+
+// uma coluna por semana, de domingo a sábado, até hoje (dia depois de hoje não entra); com `desde` antes disso
+// ("Desde o começo" com mais de um ano), começa na semana dele. O mês abreviado vai na coluna da semana que tem o dia 1,
+// menos na última coluna, onde o nome não cabe. O banco manda só os dias com contato; o resto fica com zero
+export function mapaContatos(hoje, contagens, desde = null) {
   const por = new Map(contagens.map((c) => [c.dia, c.contatos]))
+  const ano = inicioMapa(hoje)
+  const inicio = desde && desde < ano ? iso(domingo(desde)) : ano
+  const semanas = []
   const meses = []
-  for (let m = utc(`${de.slice(0, 7)}-01`); iso(m) <= ate; m.setUTCMonth(m.getUTCMonth() + 1)) {
-    const total = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate()
-    const dias = Array.from({ length: total }, (_, i) => {
-      const dia = iso(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1)))
-      const dentro = dia >= de && dia <= ate
-      return { dia, numero: i + 1, dentro, contatos: (dentro && por.get(dia)) || 0 }
-    })
-    meses.push({ titulo: NOME_MES.format(m), vazios: (m.getUTCDay() + 6) % 7, dias })
+  for (const d = utc(inicio); iso(d) <= hoje; ) {
+    const semana = []
+    for (let i = 0; i < 7 && iso(d) <= hoje; i++, d.setUTCDate(d.getUTCDate() + 1)) {
+      const dia = iso(d)
+      if (dia.endsWith('-01')) meses.push({ semana: semanas.length, rotulo: MESES[d.getUTCMonth()] })
+      semana.push({ dia, contatos: por.get(dia) ?? 0 })
+    }
+    semanas.push(semana)
   }
-  return meses
+  return { inicio, semanas, meses: meses.filter((m) => m.semana < semanas.length - 1) }
 }
 
 // dias com contato, total, média por dia trabalhado (uma casa) e o dia mais forte (no empate, o primeiro)

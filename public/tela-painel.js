@@ -1,11 +1,11 @@
 // Aba Painel: o relatório que a gerência acompanha (pedido do Filipe em 12/11/2026; segunda versão no mesmo dia, porque a
-// primeira "ficou muito basica"). Usa a largura toda, em duas colunas: os números do período, o calendário dos contatos ao
-// lado dos tipos de contato e da temperatura por etapa, os leads em cada etapa, funil e tempo em cada etapa, atividade,
+// primeira "ficou muito basica"). Usa a largura toda, em duas colunas: os números do período, o mapa dos contatos, os tipos
+// de contato e a temperatura por etapa, os leads em cada etapa, funil e tempo em cada etapa, atividade,
 // onde rende, e o que precisa de atenção. Uma pessoa só faz a captação, então não há placar por pessoa.
-// Os números vêm prontos do banco (public.painel_gerencial e, para o calendário, public.contatos_por_dia e
+// Os números vêm prontos do banco (public.painel_gerencial e, para o mapa dos contatos, public.contatos_por_dia e
 // public.contatos_do_dia); os textos e as contas pequenas, de painel.js.
 import { contatosDoDia, contatosPorDia, painelGerencial } from './crm.js'
-import { calendario, comparar, conversoes, dataLonga, diaSp, duracao, nivel, PERIODOS, parados, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from './painel.js'
+import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, parados, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from './painel.js'
 import { ROTULOS as R } from './rotulos.js'
 import { $, esqueleto, estado, fecharDialogo, h, icone } from './ui.js'
 
@@ -16,7 +16,6 @@ const ORIGEM = { maps: 'Google Maps', receita: 'Prospecção por CNPJ', manual: 
 const POR = { day: 'por dia', week: 'por semana', month: 'por mês' }
 const EM_ANDAMENTO = ['novo', 'contato', 'qualificado', 'proposta', 'negociacao']
 const TODAS = [...EM_ANDAMENTO, 'ganho', 'perdido']
-const SEMANA = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom']
 const LOCAIS_VISIVEIS = 8
 const dias = (d) => duracao(d * 24)
 
@@ -49,19 +48,23 @@ export async function carregarPainel({ abrirLead: abrir }) {
   corpo.setAttribute('aria-busy', 'true')
   const meu = ++pedido
   try {
-    // sem o calendário (migration ainda não rodou, ou a rede falhou), o resto do Painel aparece e o quadro dele avisa
-    const [p, dias] = await Promise.all([painelGerencial(per), contatosPorDia(per).catch(() => null)])
+    // o mapa dos contatos cobre sempre o último ano, como no GitHub, a partir da meia-noite de São Paulo; "Desde o começo"
+    // pede tudo. Sem ele (rede, banco), o resto do Painel aparece e o quadro avisa
+    // shortcut: São Paulo fixo em -03:00 (sem horário de verão desde 2019); se o horário de verão voltar, calcular o deslocamento
+    const hoje = diaSp(Date.now())
+    const desde = per.dias ? `${inicioMapa(hoje)}T00:00:00-03:00` : null
+    const [p, dias] = await Promise.all([painelGerencial(per), contatosPorDia({ de: desde, ate: null }).catch(() => null)])
     if (meu !== pedido) return
     // o ritmo dos contatos é o primeiro gráfico (pedido do Filipe): já na primeira tela, logo abaixo dos números
-    const ritmo = blocoRitmo(p, per, dias)
+    const ritmo = blocoRitmo(p, per, dias, hoje)
     corpo.replaceChildren(
       ...[
         // a função antiga do banco não traz os cortes novos: avisa em vez de desenhar zero
         !p.pipeline && largo(estado({ titulo: 'Faltam os números novos do painel', texto: 'O CRM online ainda está com a versão anterior do painel: alguns quadros não aparecem. Fale com o administrador do sistema.' })),
         blocoManchete(p, per),
         ritmo,
-        // dois quadros curtos empilhados ao lado do calendário, para nenhum esticar com espaço vazio; com o calendário na
-        // largura toda, ficam lado a lado
+        // com o mapa na largura toda, os dois quadros curtos ficam lado a lado embaixo dele; com o aviso de erro ou de
+        // nenhum contato na meia largura, empilhados ao lado, para nenhum esticar com espaço vazio
         ritmo.classList.contains('pn-largo') ? [blocoTipos(p, per), blocoTemperatura(p)] : h('div', { class: 'pn-pilha' }, blocoTipos(p, per), blocoTemperatura(p)),
         blocoEtapas(p),
         blocoFunil(p, per),
@@ -73,6 +76,9 @@ export async function carregarPainel({ abrirLead: abrir }) {
         .flat()
         .filter(Boolean),
     )
+    // no celular a grade rola dentro do quadro e começa mostrando as semanas mais recentes
+    const rolo = corpo.querySelector('.pn-gh-rolo')
+    if (rolo) rolo.scrollLeft = rolo.scrollWidth
     corpo.classList.toggle('chegou', !desenhado)
     desenhado = true
     $('#painel-hora').textContent = `Atualizado às ${hora.format(new Date())}`
@@ -93,15 +99,15 @@ function ligar() {
       h('button', { type: 'button', 'data-periodo': chave, 'aria-pressed': 'false', onclick: () => escolher(chave) }, p.rotulo),
     ),
   )
-  // gráfico de colunas e calendário: uma parada de Tab só; as setas andam de coluna em coluna, ou de dia em dia
-  // (para cima e para baixo, de semana em semana, também entre os meses)
+  // gráfico de colunas e mapa dos contatos: uma parada de Tab só. No gráfico, as setas andam de coluna em coluna; no mapa,
+  // os dias vêm em ordem, semana atrás de semana: para cima e para baixo anda um dia, para os lados uma semana
   $('#painel-corpo').addEventListener('keydown', (e) => {
-    const atual = e.target.closest?.('.pn-barras > li, .pn-meses button.pn-dia')
+    const atual = e.target.closest?.('.pn-barras > li, .pn-gh-dias > button')
     if (!atual) return
-    const coluna = atual.matches('li')
-    const todas = coluna ? [...atual.parentElement.children] : [...atual.closest('.pn-meses').querySelectorAll('button.pn-dia')]
+    const passo = atual.matches('li') ? 1 : 7
+    const todas = [...atual.parentElement.children]
     const i = todas.indexOf(atual)
-    const j = { ArrowLeft: i - 1, ArrowRight: i + 1, ArrowUp: coluna ? null : i - 7, ArrowDown: coluna ? null : i + 7, Home: 0, End: todas.length - 1 }[e.key]
+    const j = { ArrowLeft: i - passo, ArrowRight: i + passo, ArrowUp: passo === 7 ? i - 1 : null, ArrowDown: passo === 7 ? i + 1 : null, Home: 0, End: todas.length - 1 }[e.key]
     if (j == null || !todas[j]) return
     e.preventDefault()
     for (const li of todas) li.tabIndex = -1
@@ -379,10 +385,12 @@ function colunas(titulo, serie, campo, unidade, per) {
   )
 }
 
-// ---------- ritmo: um calendário com os contatos de cada dia ----------
-// Pedido do Filipe em 02/12/2026, no lugar do mapa de calor de dia da semana por hora: cada dia é uma caixa, mais azul
-// quanto mais contatos, e o clique abre a lista do que foi feito no dia. Os dias vêm de public.contatos_por_dia.
-function blocoRitmo(p, per, dias) {
+// ---------- ritmo: o mapa de contribuições do GitHub, com os contatos ----------
+// Pedido do Filipe em 03/12/2026, no lugar das folhas por mês do dia 02 ("pedi para ser o mapa exato do github"): uma
+// coluna por semana, de domingo a sábado, sempre o último ano, qualquer que seja o período (ou o período todo, em "Desde o
+// começo" com mais de um ano); cada dia mais azul quanto mais contatos, e o clique abre o que foi feito nele.
+// Os dias vêm de public.contatos_por_dia.
+function blocoRitmo(p, per, dias, hoje) {
   const titulo = 'Ritmo dos contatos'
   if (!dias)
     return secao(
@@ -391,93 +399,100 @@ function blocoRitmo(p, per, dias) {
       null,
       estado({
         tipo: 'erro',
-        titulo: 'O calendário dos contatos não carregou',
+        titulo: 'O mapa dos contatos não carregou',
         texto: 'Pode ser a internet ou o CRM online ainda sem a versão nova do Painel. Se continuar, fale com o administrador do sistema.',
         acao: h('button', { type: 'button', onclick: () => carregarPainel({ abrirLead }) }, 'Tentar de novo'),
       }),
     )
+  const m = mapaContatos(hoje, dias, per.dias ? null : diaSp(p.periodo.de))
+  const ano = m.inicio === inicioMapa(hoje)
+  const quando = ano ? 'no último ano' : 'desde o começo'
   const r = resumoDias(dias)
-  if (!r.total) return secao('pn-ritmo', titulo, null, estado({ titulo: `Nenhum contato ${per.frase}`, texto: 'Aqui aparece um calendário com quantos contatos foram feitos em cada dia.' }))
-  const meses = calendario(diaSp(p.periodo.de), diaSp(p.periodo.ate), dias)
-  const ultimo = meses.flatMap((m) => m.dias).findLast((d) => d.dentro)?.dia
-  const resumo = `${plural(r.total, 'contato', 'contatos')} ${per.frase}`
-  const leitura = h('span', { class: 'pn-leitura', 'aria-hidden': 'true' }, resumo)
-  const bloco = secao(
-    'pn-ritmo',
-    titulo,
-    `Quantos contatos foram registrados na ficha em cada dia ${per.frase}, no horário de Brasília. Clique num dia para ver o que foi feito.`,
-    h(
-      'p',
-      { class: 'pn-pe pn-ritmo-resumo' },
-      h('strong', {}, plural(r.ativos, 'dia', 'dias')),
-      ' com contato, média de ',
-      h('strong', {}, numero(r.media)),
-      ' por dia trabalhado. ',
-      `Mais forte: ${rotuloDia(r.forte.dia)} (${numero(r.forte.contatos)}).`,
-    ),
-    h(
-      'figure',
-      { class: 'pn-cal-fig' },
-      h('figcaption', {}, leitura),
+  if (!r.total) return secao('pn-ritmo', titulo, null, estado({ titulo: `Nenhum contato ${quando}`, texto: 'Aqui aparece um quadradinho por dia, mais azul quanto mais contatos foram feitos nele.' }))
+  const dica = 'Clique num dia para ver o que foi feito.'
+  const leitura = h('span', { class: 'pn-leitura', 'aria-hidden': 'true' }, dica)
+  // o nome do mês vai na coluna da semana em que ele começa; a posição vai pelo CSSOM, porque a CSP não deixa atributo style
+  const mes = (x) => {
+    const el = h('span', {}, x.rotulo)
+    el.style.gridColumnStart = String(x.semana + 1)
+    return el
+  }
+  return largo(
+    secao(
+      'pn-ritmo',
+      titulo,
+      ano
+        ? 'Contatos registrados na ficha em cada dia, no horário de Brasília. Mostra sempre o último ano, qualquer que seja o período escolhido em cima.'
+        : 'Contatos registrados na ficha em cada dia desde o começo, no horário de Brasília.',
+      h('p', { class: 'pn-gh-total' }, `${plural(r.total, 'contato', 'contatos')} ${quando}`),
       h(
         'div',
-        {
-          class: 'pn-meses',
-          onpointerleave: () => leitura.replaceChildren(resumo),
-          onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(resumo),
-        },
-        meses.map((m) => folha(m, r.forte.contatos, ultimo, leitura)),
+        { class: 'pn-gh-caixa' },
+        h(
+          'div',
+          { class: 'pn-gh-rolo' },
+          h(
+            'div',
+            { class: 'pn-gh' },
+            h('div', { class: 'pn-gh-meses', 'aria-hidden': 'true' }, m.meses.map(mes)),
+            h('div', { class: 'pn-gh-sem', 'aria-hidden': 'true' }, ['', 'Seg', '', 'Qua', '', 'Sex', ''].map((t) => h('span', {}, t))),
+            h(
+              'div',
+              {
+                class: 'pn-gh-dias',
+                role: 'group',
+                'aria-label': `Contatos por dia ${quando}`,
+                onpointerleave: () => leitura.replaceChildren(dica),
+                onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(dica),
+              },
+              m.semanas.flat().map((d) => botaoDia(d, r.forte.contatos, hoje, leitura)),
+            ),
+          ),
+        ),
+        h('div', { class: 'pn-gh-pe' }, leitura, legendaCalor('Menos', 'Mais', [0, 1, 2, 3, 4, 5])),
       ),
-      legendaCalor('menos', 'mais contatos'),
-    ),
-    emTabela(['Dia', 'Contatos'], dias.map((d) => [`${rotuloDia(d.dia)}/${d.dia.slice(0, 4)}`, d.contatos])),
-  )
-  // com mais de dois meses as folhas ficam lado a lado na largura toda
-  return meses.length > 2 ? largo(bloco) : bloco
-}
-
-// a folha de um mês: semana de segunda a domingo; o dia fora do período fica só com o número apagado, fora do leitor de tela
-function folha(m, max, ultimo, leitura) {
-  const id = `pn-mes-${m.dias[0].dia.slice(0, 7)}`
-  return h(
-    'div',
-    { class: 'pn-mes', role: 'group', 'aria-labelledby': id },
-    h('h4', { id }, m.titulo),
-    h(
-      'div',
-      { class: 'pn-mes-grade' },
-      SEMANA.map((d) => h('span', { class: 'pn-mes-sem', 'aria-hidden': 'true' }, d)),
-      Array.from({ length: m.vazios }, () => h('span', { 'aria-hidden': 'true' })),
-      m.dias.map((d) => (d.dentro ? botaoDia(d, max, ultimo, leitura) : h('span', { class: 'pn-dia pn-fora', 'aria-hidden': 'true' }, String(d.numero)))),
+      h(
+        'p',
+        { class: 'pn-pe pn-ritmo-resumo' },
+        h('strong', {}, plural(r.ativos, 'dia', 'dias')),
+        ' com contato, média de ',
+        h('strong', {}, numero(r.media)),
+        ' por dia trabalhado. ',
+        `Mais forte: ${dataLonga(r.forte.dia)} (${numero(r.forte.contatos)}).`,
+      ),
+      // na tabela, o dia também abre a janela: um alvo maior que o quadradinho, para o toque e para quem prefere ler
+      emTabela(
+        ['Dia', 'Contatos'],
+        dias.map((d) => [h('button', { type: 'button', class: 'link', onclick: (e) => abrirDia(d, e.currentTarget) }, `${rotuloDia(d.dia)}/${d.dia.slice(0, 4)}`), d.contatos]),
+      ),
     ),
   )
 }
 
-// o calendário é uma parada de Tab só (o último dia): as setas andam de dia em dia e de semana em semana
-function botaoDia(d, max, ultimo, leitura) {
+// o mapa é uma parada de Tab só (hoje, ou o último dia aberto); a linha embaixo da grade mostra o dia apontado, como no GitHub
+function botaoDia(d, max, hoje, leitura) {
   const qtd = plural(d.contatos, 'contato', 'contatos')
-  const mostrar = () => leitura.replaceChildren(h('strong', {}, qtd), ` em ${rotuloDia(d.dia)}`)
-  return h(
-    'button',
-    {
-      type: 'button',
-      class: `pn-dia n${nivel(d.contatos, max)}`,
-      tabindex: d.dia === ultimo ? '0' : '-1',
-      'aria-label': `${dataLonga(d.dia)}: ${d.contatos ? qtd : 'nenhum contato'}`,
-      onpointerenter: mostrar,
-      onfocus: mostrar,
-      onclick: (e) => abrirDia(d, e.currentTarget),
-    },
-    String(d.numero),
-  )
+  const mostrar = () => leitura.replaceChildren(h('strong', {}, d.contatos ? qtd : 'Nenhum contato'), ` em ${dataLonga(d.dia)}`)
+  return h('button', {
+    type: 'button',
+    class: `pn-dia n${nivel(d.contatos, max)}`,
+    tabindex: d.dia === hoje ? '0' : '-1',
+    'aria-label': `${dataLonga(d.dia)}: ${d.contatos ? qtd : 'nenhum contato'}`,
+    onpointerenter: mostrar,
+    onfocus: mostrar,
+    onclick: (e) => abrirDia(d, e.currentTarget),
+  })
 }
 
 // ---------- janela do dia: o que foi feito, em ordem de horário ----------
 // Hora, tipo e lead; o texto do registro fica de fora, porque o Painel abre para todo membro ativo e o texto pode ter dado pessoal
 function abrirDia(d, botao) {
   const dlg = $('#dlg-dia')
-  for (const b of botao.closest('.pn-meses').querySelectorAll('.pn-dia[tabindex="0"]')) b.tabIndex = -1
-  botao.tabIndex = 0
+  const grade = botao.closest('.pn-gh-dias')
+  if (grade) {
+    for (const b of grade.querySelectorAll('[tabindex="0"]')) b.tabIndex = -1
+    botao.tabIndex = 0
+  }
   const resumo = h('p', { class: 'muted', id: 'dia-resumo' }, `${plural(d.contatos, 'contato', 'contatos')}, no horário de Brasília`)
   const corpo = h('div', { class: 'pn-dia-corpo' })
   dlg.replaceChildren(
@@ -524,8 +539,9 @@ async function listarDia(d, corpo, resumo) {
   }
 }
 
-const legendaCalor = (de, ate) =>
-  h('p', { class: 'pn-legenda muted pequeno' }, de, ...[1, 2, 3, 4, 5].map((n) => h('span', { class: `pn-celula n${n}`, 'aria-hidden': 'true' })), ate)
+// no mapa dos contatos a legenda começa no vazio, como no GitHub
+const legendaCalor = (de, ate, tons = [1, 2, 3, 4, 5]) =>
+  h('p', { class: 'pn-legenda muted pequeno' }, de, ...tons.map((n) => h('span', { class: `pn-celula n${n}`, 'aria-hidden': 'true' })), ate)
 
 // ---------- tipos de contato ----------
 function blocoTipos(p, per) {

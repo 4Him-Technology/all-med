@@ -1,7 +1,7 @@
 // Contas e textos da aba Painel, sem DOM (os números vêm prontos do banco: public.painel_gerencial)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { calendario, comparar, conversoes, dataLonga, diaSp, duracao, nivel, PERIODOS, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from '../public/painel.js'
+import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from '../public/painel.js'
 
 const agora = new Date(2026, 10, 12, 15, 30) // 12/11/2026 15:30, hora local
 
@@ -58,27 +58,65 @@ test('mapa de calor: zero fica sem cor; o resto vai do tom 1 ao 5 pela parte do 
   assert.equal(nivel(20, 10), 5)
 })
 
-test('calendário: o dia de um instante no horário de São Paulo, qualquer que seja o fuso do navegador', () => {
+test('mapa dos contatos: o dia de um instante no horário de São Paulo, qualquer que seja o fuso do navegador', () => {
   // 02h30 UTC do dia 2 foram 23h30 do dia 1 em São Paulo
   assert.equal(diaSp('2026-12-02T02:30:00Z'), '2026-12-01')
   assert.equal(diaSp('2026-12-02T03:00:00+00:00'), '2026-12-02')
 })
 
-test('calendário: uma folha por mês, de segunda a domingo, com os dias fora do período marcados e os contatos de cada dia', () => {
-  // 7 dias, de sexta 27/11 a quinta 03/12/2026; 01/11/2026 é domingo e 01/12 é terça
-  const meses = calendario('2026-11-27', '2026-12-03', [{ dia: '2026-11-30', contatos: 3 }, { dia: '2026-12-02', contatos: 1 }])
-  assert.deepEqual(meses.map((m) => [m.titulo, m.vazios, m.dias.length]), [['novembro de 2026', 6, 30], ['dezembro de 2026', 1, 31]])
-  const [nov, dez] = meses
-  assert.deepEqual(nov.dias.filter((d) => d.dentro).map((d) => d.numero), [27, 28, 29, 30])
-  assert.deepEqual(dez.dias.filter((d) => d.dentro).map((d) => d.numero), [1, 2, 3])
-  assert.deepEqual(nov.dias.at(-1), { dia: '2026-11-30', numero: 30, dentro: true, contatos: 3 })
-  // dia do período sem contato fica com zero; fora do período, também zero
-  assert.deepEqual([dez.dias[0].contatos, dez.dias[1].contatos, dez.dias[10].dentro], [0, 1, false])
-  // período que começa e termina no mesmo mês: uma folha só
-  assert.equal(calendario('2026-12-01', '2026-12-02', []).length, 1)
+test('mapa dos contatos: 53 semanas até hoje, como no GitHub; cada coluna é uma semana de domingo a sábado', () => {
+  // quinta 03/12/2026: a semana de hoje começou no domingo 29/11; 52 semanas antes, domingo 30/11/2025
+  assert.equal(inicioMapa('2026-12-03'), '2025-11-30')
+  const m = mapaContatos('2026-12-03', [{ dia: '2025-11-30', contatos: 2 }, { dia: '2026-12-02', contatos: 5 }])
+  assert.equal(m.inicio, '2025-11-30')
+  assert.equal(m.semanas.length, 53)
+  assert.deepEqual(m.semanas[0][0], { dia: '2025-11-30', contatos: 2 })
+  // toda coluna começa no domingo e as cheias têm os sete dias
+  assert.ok(m.semanas.every((s) => new Date(`${s[0].dia}T00:00:00Z`).getUTCDay() === 0))
+  assert.ok(m.semanas.slice(0, -1).every((s) => s.length === 7))
+  assert.deepEqual(m.semanas[0].map((d) => d.dia.slice(8)), ['30', '01', '02', '03', '04', '05', '06'])
+  // dia sem contato fica com zero; a última coluna para em hoje (quinta), sem sexta nem sábado
+  assert.deepEqual(m.semanas.at(-1), [
+    { dia: '2026-11-29', contatos: 0 },
+    { dia: '2026-11-30', contatos: 0 },
+    { dia: '2026-12-01', contatos: 0 },
+    { dia: '2026-12-02', contatos: 5 },
+    { dia: '2026-12-03', contatos: 0 },
+  ])
 })
 
-test('calendário: resumo dos dias com contato, a média por dia trabalhado e o dia mais forte', () => {
+test('mapa dos contatos: dias depois de hoje não aparecem, nem no sábado nem no domingo', () => {
+  // sábado: a última coluna vem cheia
+  assert.equal(mapaContatos('2026-12-05', []).semanas.at(-1).length, 7)
+  // domingo: começa uma coluna nova, só com hoje
+  const dom = mapaContatos('2026-12-06', [])
+  assert.equal(dom.inicio, '2025-12-07')
+  assert.equal(dom.semanas.length, 53)
+  assert.deepEqual(dom.semanas.at(-1), [{ dia: '2026-12-06', contatos: 0 }])
+})
+
+test('mapa dos contatos: o mês abreviado vai na coluna da semana em que ele começa', () => {
+  const m = mapaContatos('2026-12-03', [])
+  // 01/12/2025 é segunda (coluna 0) e 01/01/2026 é quinta (coluna 4)
+  assert.deepEqual(m.meses.slice(0, 3), [{ semana: 0, rotulo: 'dez' }, { semana: 4, rotulo: 'jan' }, { semana: 9, rotulo: 'fev' }])
+  assert.deepEqual(m.meses.map((x) => x.rotulo), ['dez', 'jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov'])
+  // 01/12/2026 cai na última coluna: sem espaço para o nome, fica sem rótulo
+  assert.ok(m.meses.every((x) => x.semana < 52))
+  // cada mês na semana que tem o dia 1
+  for (const x of m.meses) assert.ok(m.semanas[x.semana].some((d) => d.dia.endsWith('-01')))
+})
+
+test('mapa dos contatos: "Desde o começo" com mais de um ano cobre o período todo; com menos, fica o ano', () => {
+  // sábado 15/06/2024: a primeira coluna é a semana dele, a partir do domingo 09/06
+  const longo = mapaContatos('2026-12-03', [], '2024-06-15')
+  assert.equal(longo.inicio, '2024-06-09')
+  assert.equal(longo.semanas[0][0].dia, '2024-06-09')
+  assert.equal(longo.semanas.at(-1).at(-1).dia, '2026-12-03')
+  assert.ok(longo.semanas.length > 53)
+  assert.equal(mapaContatos('2026-12-03', [], '2026-05-01').inicio, '2025-11-30')
+})
+
+test('mapa dos contatos: resumo dos dias com contato, a média por dia trabalhado e o dia mais forte', () => {
   assert.deepEqual(resumoDias([{ dia: '2026-11-30', contatos: 3 }, { dia: '2026-12-02', contatos: 2 }, { dia: '2026-12-03', contatos: 3 }]), {
     ativos: 3,
     total: 8,
