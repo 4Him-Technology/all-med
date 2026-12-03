@@ -61,9 +61,41 @@ export const parados = (faixas) => faixas.de_8_a_14 + faixas.de_15_a_30 + faixas
 // tom do mapa de calor, de 1 a 5, pela parte do maior valor; zero fica 0 (sem cor), para não parecer pouco o que é nada
 export const nivel = (v, max) => (v > 0 && max > 0 ? Math.min(5, Math.max(1, Math.ceil((v / max) * 5))) : 0)
 
-// os contatos por dia da semana (1 = segunda, 7 = domingo) e hora, numa grade de 7 por 24 com os vazios em zero
-export function grade(celulas) {
-  const g = Array.from({ length: 7 }, () => Array(24).fill(0))
-  for (const c of celulas) g[c.dia - 1][c.hora] = c.contatos
-  return g
+// ---------- calendário dos contatos ----------
+// Os dias vão como 'AAAA-MM-DD' e as contas de data em UTC, para o fuso do navegador não mudar o dia nem o dia da semana
+const SP = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' })
+const NOME_MES = new Intl.DateTimeFormat('pt-BR', { month: 'long', year: 'numeric', timeZone: 'UTC' })
+const DATA_LONGA = new Intl.DateTimeFormat('pt-BR', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })
+const DIAS_SEMANA = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
+const utc = (dia) => new Date(`${dia}T00:00:00Z`)
+const iso = (d) => d.toISOString().slice(0, 10)
+
+// o dia de um instante no horário de São Paulo, o mesmo que o banco usa
+export const diaSp = (instante) => SP.format(new Date(instante))
+
+export const rotuloDia = (dia) => `${DIAS_SEMANA[utc(dia).getUTCDay()]}, ${dia.slice(8, 10)}/${dia.slice(5, 7)}`
+export const dataLonga = (dia) => DATA_LONGA.format(utc(dia))
+
+// uma folha por mês do período: vazios são as casas antes do dia 1 numa semana de segunda a domingo;
+// cada dia diz se está no período e quantos contatos teve (o banco manda só os dias com contato)
+export function calendario(de, ate, contagens) {
+  const por = new Map(contagens.map((c) => [c.dia, c.contatos]))
+  const meses = []
+  for (let m = utc(`${de.slice(0, 7)}-01`); iso(m) <= ate; m.setUTCMonth(m.getUTCMonth() + 1)) {
+    const total = new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth() + 1, 0)).getUTCDate()
+    const dias = Array.from({ length: total }, (_, i) => {
+      const dia = iso(new Date(Date.UTC(m.getUTCFullYear(), m.getUTCMonth(), i + 1)))
+      const dentro = dia >= de && dia <= ate
+      return { dia, numero: i + 1, dentro, contatos: (dentro && por.get(dia)) || 0 }
+    })
+    meses.push({ titulo: NOME_MES.format(m), vazios: (m.getUTCDay() + 6) % 7, dias })
+  }
+  return meses
+}
+
+// dias com contato, total, média por dia trabalhado (uma casa) e o dia mais forte (no empate, o primeiro)
+export function resumoDias(contagens) {
+  const total = contagens.reduce((s, c) => s + c.contatos, 0)
+  const forte = contagens.reduce((f, c) => (!f || c.contatos > f.contatos ? c : f), null)
+  return { ativos: contagens.length, total, media: contagens.length ? Math.round((total / contagens.length) * 10) / 10 : 0, forte }
 }

@@ -194,6 +194,11 @@ export async function painelGerencial({ de, ate }) {
   return data
 }
 
+// calendário dos contatos: quantos em cada dia do período e, num dia, a hora, o tipo e o lead (sem o texto do registro)
+// shortcut: o CRM online devolve até 1000 linhas, ou seja, 1000 dias com contato em "Desde o começo"; passando disso, pedir em partes
+export const contatosPorDia = async ({ de, ate }) => ok(await cliente().rpc('contatos_por_dia', { p_de: de, p_ate: ate, p_empresa: daEmpresa() })).data
+export const contatosDoDia = async (dia) => ok(await cliente().rpc('contatos_do_dia', { p_dia: dia, p_empresa: daEmpresa() })).data
+
 // ---------- equipe ----------
 // a linha de quem está logado diz se ele entra nos leads (ativo) e se cadastra usuários (admin)
 export const meuPerfil = async (userId) => ok(await cliente().from('membros').select('nome,papel,ativo').eq('user_id', userId).maybeSingle()).data

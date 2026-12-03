@@ -3134,7 +3134,7 @@ body:has(#aba-buscas:not([hidden]) #mapa-empresas:not([hidden]) .barra-lote:not(
 }
 
 .pn-colunas figcaption,
-.pn-calor-fig figcaption {
+.pn-cal-fig figcaption {
   display: flex;
   flex-direction: column;
   gap: 2px;
@@ -3229,48 +3229,99 @@ body:has(#aba-buscas:not([hidden]) #mapa-empresas:not([hidden]) .barra-lote:not(
 .pn-celula.n4 { background: #38788e; color: #ffffff; }
 .pn-celula.n5 { background: #255a6c; color: #ffffff; }
 
-.pn-calor-fig {
+/* ---- calendário dos contatos: uma folha por mês; a caixa do dia nos mesmos cinco tons, vazia em areia ---- */
+.pn-cal-fig {
   margin: 0;
 }
 
-.pn-calor {
+.pn-meses {
   display: grid;
-  grid-template-columns: 2.4rem repeat(24, minmax(0, 1fr)) 2.4rem;
-  gap: 2px;
-  align-items: center;
-  margin-top: 8px;
-  font-size: 11px;
-  color: var(--muted);
+  grid-template-columns: repeat(auto-fill, minmax(196px, 1fr));
+  gap: 18px 28px;
+  margin-top: 10px;
+}
+
+.pn-mes {
+  min-width: 0;
+  max-width: 320px;
+}
+
+.pn-secao .pn-mes h4 {
+  margin: 0 0 6px;
+  font-size: 13px;
+}
+
+.pn-mes h4::first-letter {
+  text-transform: uppercase;
+}
+
+.pn-mes-grade {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
   font-variant-numeric: tabular-nums;
 }
 
-.pn-calor .pn-celula {
-  aspect-ratio: 1;
-  min-height: 9px;
-  border-radius: 3px;
-  background-color: var(--bg-3);
+.pn-mes-sem {
+  padding-bottom: 2px;
+  font-size: 11px;
+  color: var(--muted);
+  text-align: center;
 }
 
-.pn-calor .pn-celula.n1 { background-color: #8cbacb; }
-.pn-calor .pn-celula.n2 { background-color: #6aa3b8; }
-.pn-calor .pn-celula.n3 { background-color: #4e90a7; }
-.pn-calor .pn-celula.n4 { background-color: #38788e; }
-.pn-calor .pn-celula.n5 { background-color: #255a6c; }
+.pn-meses .pn-dia {
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  background: var(--bg-3);
+  color: var(--fg);
+}
 
-.pn-calor .pn-celula:hover {
+/* fora do período: só o número, apagado, para a folha ficar inteira */
+.pn-meses .pn-dia.pn-fora {
+  background: none;
+  color: var(--muted);
+  font-weight: 400;
+  opacity: 0.5;
+}
+
+.pn-meses .pn-dia.n1 { background: #8cbacb; }
+.pn-meses .pn-dia.n2 { background: #6aa3b8; }
+.pn-meses .pn-dia.n3 { background: #4e90a7; }
+.pn-meses .pn-dia.n4 { background: #38788e; color: #ffffff; }
+.pn-meses .pn-dia.n5 { background: #255a6c; color: #ffffff; }
+
+.pn-meses button.pn-dia:hover {
   outline: 2px solid var(--fg);
   outline-offset: -1px;
 }
 
-.pn-calor-hora {
-  white-space: nowrap;
-  overflow: visible;
+/* janela do dia: a data no topo e a lista do que foi feito */
+.modal-dia {
+  padding: 22px 24px;
 }
 
-.pn-calor-total {
-  text-align: right;
-  color: var(--fg);
-  font-weight: 600;
+.modal-dia[open] {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.modal-dia .tabela-wrap {
+  box-shadow: 0 0 0 1px var(--borda);
+}
+
+.pn-dia-tabela .pn-hora {
+  width: 1%;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .pn-legenda {
@@ -3434,10 +3485,11 @@ body:has(#aba-buscas:not([hidden]) #mapa-empresas:not([hidden]) .barra-lote:not(
   .pn-periodos button {
     min-height: 44px;
   }
-  .pn-calor {
-    grid-template-columns: 2rem repeat(24, minmax(0, 1fr)) 1.6rem;
-    gap: 1px;
-    font-size: 10px;
+  .pn-mes {
+    max-width: none;
+  }
+  .pn-meses .pn-dia {
+    font-size: 13px;
   }
   /* estreito: o nome e o número na linha de cima, a barra embaixo */
   .pn-medidores li,
