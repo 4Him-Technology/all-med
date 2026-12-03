@@ -334,9 +334,15 @@ O quadro "Ritmo dos contatos" do Painel vira um calendário: uma caixa por dia, 
 1. **Banco:** em **SQL Editor**, numa consulta nova, cole o conteúdo de `supabase/migrations/20261202120000_calendario_contatos.sql` e clique em **Run**. Ela precisa da `20261116210000_excluir_atendimento.sql` (seção "Excluir registro do histórico"), que já rodou. Só cria duas funções de leitura (`public.contatos_por_dia` e `public.contatos_do_dia`), com o mesmo acesso do Painel; não muda tabela nem dado, roda em segundos e pode rodar de novo sem erro.
 2. **Site:** aprove o PR no GitHub (o site atualiza sozinho).
 
-Rode o banco antes de aprovar o PR. Se o site for atualizado antes, o Painel abre normal e só o quadro do calendário avisa "O calendário dos contatos não carregou", com "Tentar de novo"; depois de rodar a migration, ele aparece.
+Rode o banco antes de aprovar o PR. Se o site for atualizado antes, o Painel abre normal e só o quadro do ritmo avisa "O mapa dos contatos não carregou", com "Tentar de novo"; depois de rodar a migration, ele aparece.
 
 Para voltar atrás: primeiro reverta o PR no GitHub (o site volta ao mapa de calor, que não usa as funções novas); só depois, no **SQL Editor**, rode as duas linhas de `drop function` do topo da migration, sem o `-- ` do começo. Nenhum dado se perde, porque as funções só leem.
+
+### Mapa dos contatos como o do GitHub
+
+O quadro "Ritmo dos contatos" troca as folhas por mês pelo mapa de contribuições do GitHub: uma coluna por semana, sempre o último ano, e o clique no dia continua abrindo o que foi feito nele. Usa as mesmas funções do banco, então é só aprovar o PR no GitHub (o site atualiza sozinho); não precisa de SQL nem de mexer no PC.
+
+Para voltar atrás: reverta o PR no GitHub; o site volta às folhas por mês.
 
 ## Atualizar o sistema
 
