@@ -130,6 +130,11 @@
 
       <section id="aba-kanban" aria-label="Kanban de acompanhamento" hidden>
         <p id="kanban-ajuda" class="sr-only">Enter abre a ficha. Setas para a esquerda e para a direita movem o lead de coluna.</p>
+        <!-- filtro de temperatura: os botões vêm do app.js (carregarKanban) -->
+        <div class="kanban-filtro" role="group" aria-labelledby="kanban-filtro-rotulo">
+          <span id="kanban-filtro-rotulo" class="muted pequeno">Temperatura</span>
+          <div id="kanban-temperatura" class="kanban-temperatura"></div>
+        </div>
         <div id="kanban-aviso"></div>
         <div id="kanban" class="kanban" aria-busy="true"></div>
       </section>

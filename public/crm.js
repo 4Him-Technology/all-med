@@ -43,15 +43,11 @@ export const excluirEmpresa = async (id) => ok(await cliente().from('empresas').
 // Uma consulta só para o quadro inteiro (antes eram sete, uma por coluna, e a tela levava uns 2 a 3 s)
 // shortcut: traz os 1000 leads ativos mais recentes; acima disso os totais das colunas ficam por baixo (avisado na tela)
 export const LIMITE_KANBAN = 1000
-export async function kanban() {
-  const { data } = ok(
-    await cliente()
-      .from('leads_kanban')
-      .select('id,nome,categoria,telefone,temperatura,avaliacao,status,updated_at,ultimo_atendimento')
-      .eq('empresa_id', daEmpresa())
-      .order('updated_at', { ascending: false })
-      .limit(LIMITE_KANBAN),
-  )
+// A temperatura filtra no banco, não nos 1000 já carregados: com mais leads que isso, o quente antigo ficaria de fora
+export async function kanban({ temperatura } = {}) {
+  let consulta = cliente().from('leads_kanban').select('id,nome,categoria,telefone,temperatura,avaliacao,status,updated_at,ultimo_atendimento').eq('empresa_id', daEmpresa())
+  if (temperatura) consulta = consulta.eq('temperatura', temperatura)
+  const { data } = ok(await consulta.order('updated_at', { ascending: false }).limit(LIMITE_KANBAN))
   const colunas = STATUS.map((status) => {
     const doStatus = data.filter((l) => l.status === status)
     return { status, total: doStatus.length, itens: doStatus.slice(0, 100) }

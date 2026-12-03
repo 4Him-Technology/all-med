@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { buscaMaps, camposLead, empresaInicial, mensagemErro, resumoBusca, termoBusca, ultimoContato } from '../public/campos.js'
+import { avisoKanban, buscaMaps, camposLead, empresaInicial, mensagemErro, resumoBusca, TEMPERATURAS_KANBAN, termoBusca, ultimoContato } from '../public/campos.js'
 
 test('empresa depois do login: o membro entra direto na dele; o administrador escolhe, a não ser que já tenha escolhido nesta aba', () => {
   const allMed = { id: 'a', nome: 'All Med', deleted_at: null }
@@ -60,6 +60,17 @@ test('resumo do cartão da busca; só a busca em andamento precisa da hora de in
   assert.equal(resumoBusca({ status: 'pendente', created_at: '2026-11-10T13:05:00Z' }), 'esperando a vez')
   assert.equal(resumoBusca({ status: 'falhou', created_at: '2026-11-10T13:05:00Z' }), 'a busca parou com erro')
   assert.match(resumoBusca({ status: 'executando', created_at: '2026-11-10T13:05:00Z' }), /^começou às \d{2}:\d{2}$/)
+})
+
+test('aviso do kanban: o corte dos 1000 leads e, com o filtro de temperatura ligado, quantos ele mostra e como ver todos', () => {
+  assert.equal(avisoKanban({ temperatura: '', total: 50, cortado: false, limite: 1000 }), null)
+  assert.equal(avisoKanban({ temperatura: '', total: 1000, cortado: true, limite: 1000 }), 'Mostrando os 1000 leads mexidos mais recentemente. Use a aba Leads para ver todos.')
+  assert.equal(avisoKanban({ temperatura: 'quente', total: 12, cortado: false, limite: 1000 }), 'Mostrando 12 leads quentes. Clique de novo em Quentes para ver todos.')
+  assert.equal(avisoKanban({ temperatura: 'frio', total: 1, cortado: false, limite: 1000 }), 'Mostrando 1 lead frio. Clique de novo em Frios para ver todos.')
+  assert.equal(avisoKanban({ temperatura: 'morno', total: 1000, cortado: true, limite: 1000 }), 'Mostrando os 1000 leads mornos mexidos mais recentemente. Use a aba Leads para ver todos.')
+  // filtro sem nenhum lead: a tela mostra o aviso de vazio, não "Mostrando 0"
+  assert.equal(avisoKanban({ temperatura: 'quente', total: 0, cortado: false, limite: 1000 }), null)
+  assert.deepEqual(TEMPERATURAS_KANBAN, { quente: 'Quentes', morno: 'Mornos', frio: 'Frios' })
 })
 
 test('traduz os erros do banco para mensagens da tela', () => {

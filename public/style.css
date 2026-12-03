@@ -619,6 +619,27 @@ textarea {
   margin-bottom: 16px;
 }
 
+/* filtro de temperatura: pílulas como as dos segmentos do Google Maps, com a bolinha na cor da etiqueta do cartão */
+.kanban-filtro {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-bottom: 14px;
+}
+
+.kanban-temperatura {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ponto.t-quente,
+.ponto.t-morno,
+.ponto.t-frio {
+  background: currentColor;
+}
+
 .kanban {
   display: grid;
   grid-auto-flow: column;

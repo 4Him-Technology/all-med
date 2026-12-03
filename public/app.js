@@ -1,5 +1,5 @@
 import { acompanharBuscas, iniciarBuscas } from './buscas-mapa.js'
-import { buscaMaps, camposLead, empresaInicial, resumoBusca, ultimoContato } from './campos.js'
+import { avisoKanban, buscaMaps, camposLead, empresaInicial, resumoBusca, TEMPERATURAS_KANBAN, ultimoContato } from './campos.js'
 import { clienteDe, prepararClientes } from './clientes.js'
 import * as crm from './crm.js'
 import { abrirMapa, carregarLeaflet } from './mapa.js'
@@ -46,23 +46,49 @@ function abrirAba(nome) {
 const recarregarAba = () => abas[abaAtual]()
 
 // ---------- kanban ----------
+// filtro de temperatura: um botão por temperatura, um ligado por vez; clicar de novo no ligado mostra todos.
+// Vale até recarregar a página
+let temperaturaKanban = ''
+let pedidoKanban = 0
+
+function filtrarTemperatura(t) {
+  temperaturaKanban = temperaturaKanban === t ? '' : t
+  for (const b of document.querySelectorAll('#kanban-temperatura button')) b.setAttribute('aria-pressed', String(b.dataset.temperatura === temperaturaKanban))
+  carregarKanban()
+}
+
 async function carregarKanban({ focar, assentar } = {}) {
   const el = $('#kanban')
+  const grupo = $('#kanban-temperatura')
+  if (!grupo.childElementCount) {
+    grupo.append(
+      ...Object.entries(TEMPERATURAS_KANBAN).map(([t, rotulo]) =>
+        h('button', { type: 'button', class: 'seg-chip', 'data-temperatura': t, 'aria-pressed': 'false', onclick: () => filtrarTemperatura(t) }, h('span', { class: `ponto t-${t}`, 'aria-hidden': 'true' }), rotulo),
+      ),
+    )
+  }
   if (!el.childElementCount) {
     el.replaceChildren(...STATUS.map(() => h('div', { class: 'coluna' }, esqueleto('titulo'), esqueleto('card'), esqueleto('card'))))
   }
   el.setAttribute('aria-busy', 'true')
+  // trocar o filtro depressa não deixa a resposta velha chegar por último e desenhar a temperatura errada
+  const meu = ++pedidoKanban
+  const temperatura = temperaturaKanban
   try {
-    const { colunas, cortado } = await crm.kanban()
-    const vazio = colunas.every((c) => c.total === 0)
+    const { colunas, cortado } = await crm.kanban({ temperatura })
+    if (meu !== pedidoKanban) return
+    const total = colunas.reduce((s, c) => s + c.total, 0)
+    const aviso = avisoKanban({ temperatura, total, cortado, limite: crm.LIMITE_KANBAN })
     $('#kanban-aviso').replaceChildren(
-      vazio
-        ? estado({
-            titulo: 'Seu kanban está vazio',
-            texto: config.local || config.urlPc ? 'Mande empresas pela aba Prospecção ou pelo Google Maps, ou cadastre um lead em "Novo lead".' : 'Mande empresas pela prospecção no seu computador ou cadastre um lead em "Novo lead".',
-          })
-        : '',
-      cortado ? h('p', { class: 'muted pequeno' }, `Mostrando os ${crm.LIMITE_KANBAN} leads mexidos mais recentemente. Use a aba Leads para ver todos.`) : '',
+      total
+        ? ''
+        : temperatura
+          ? estado({ titulo: `Nenhum lead ${R.temperatura[temperatura].toLowerCase()} no kanban`, texto: `Marque a temperatura na ficha do lead, ou clique de novo em ${TEMPERATURAS_KANBAN[temperatura]} para ver todos.` })
+          : estado({
+              titulo: 'Seu kanban está vazio',
+              texto: config.local || config.urlPc ? 'Mande empresas pela aba Prospecção ou pelo Google Maps, ou cadastre um lead em "Novo lead".' : 'Mande empresas pela prospecção no seu computador ou cadastre um lead em "Novo lead".',
+            }),
+      aviso ? h('p', { class: 'muted pequeno' }, aviso) : '',
     )
     el.replaceChildren(...colunas.map(coluna))
     if (focar) {
@@ -71,6 +97,7 @@ async function carregarKanban({ focar, assentar } = {}) {
       if (assentar) card?.classList.add('assentou')
     }
   } catch (err) {
+    if (meu !== pedidoKanban) return
     el.replaceChildren(estado({ tipo: 'erro', titulo: 'Não foi possível carregar o kanban', texto: err.message, acao: h('button', { type: 'button', onclick: () => carregarKanban() }, 'Tentar de novo') }))
   }
   el.setAttribute('aria-busy', 'false')
