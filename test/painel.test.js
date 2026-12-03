@@ -1,7 +1,7 @@
 // Contas e textos da aba Painel, sem DOM (os números vêm prontos do banco: public.painel_gerencial)
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from '../public/painel.js'
+import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, periodo, porHora, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from '../public/painel.js'
 
 const agora = new Date(2026, 10, 12, 15, 30) // 12/11/2026 15:30, hora local
 
@@ -128,4 +128,24 @@ test('mapa dos contatos: resumo dos dias com contato, a média por dia trabalhad
   assert.equal(rotuloDia('2026-11-30'), 'segunda, 30/11')
   assert.equal(rotuloDia('2026-12-06'), 'domingo, 06/12')
   assert.equal(dataLonga('2026-12-01'), 'terça-feira, 1 de dezembro de 2026')
+})
+
+test('contatos por hora: soma os dias da semana de cada hora, de 0h a 23h, e a hora mais forte (no empate, a primeira)', () => {
+  const ritmo = [
+    { dia: 1, hora: 9, contatos: 2 },
+    { dia: 3, hora: 9, contatos: 1 },
+    { dia: 2, hora: 14, contatos: 3 },
+    { dia: 7, hora: 0, contatos: 1 },
+    { dia: 5, hora: 23, contatos: 2 },
+  ]
+  const h = porHora(ritmo)
+  assert.equal(h.horas.length, 24)
+  assert.equal(h.horas[9], 3)
+  assert.equal(h.horas[14], 3)
+  assert.equal(h.horas[0], 1)
+  assert.equal(h.horas[23], 2)
+  assert.equal(h.horas[12], 0)
+  assert.equal(h.total, 9)
+  assert.equal(h.forte, 9)
+  assert.deepEqual(porHora([]), { horas: Array(24).fill(0), total: 0, forte: null })
 })

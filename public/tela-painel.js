@@ -5,7 +5,7 @@
 // Os números vêm prontos do banco (public.painel_gerencial e, para o mapa dos contatos, public.contatos_por_dia e
 // public.contatos_do_dia); os textos e as contas pequenas, de painel.js.
 import { contatosDoDia, contatosPorDia, painelGerencial } from './crm.js'
-import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, parados, periodo, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from './painel.js'
+import { comparar, conversoes, dataLonga, diaSp, duracao, inicioMapa, mapaContatos, nivel, PERIODOS, parados, periodo, porHora, resumoDias, rotuloBalde, rotuloDia, semContato, taxa } from './painel.js'
 import { ROTULOS as R } from './rotulos.js'
 import { $, esqueleto, estado, fecharDialogo, h, icone } from './ui.js'
 
@@ -422,49 +422,112 @@ function blocoRitmo(p, per, dias, hoje) {
       'pn-ritmo',
       titulo,
       ano
-        ? 'Contatos registrados na ficha em cada dia, no horário de Brasília. Mostra sempre o último ano, qualquer que seja o período escolhido em cima.'
-        : 'Contatos registrados na ficha em cada dia desde o começo, no horário de Brasília.',
-      h('p', { class: 'pn-gh-total' }, `${plural(r.total, 'contato', 'contatos')} ${quando}`),
+        ? 'Contatos registrados na ficha, no horário de Brasília. O mapa dos dias mostra sempre o último ano; o gráfico das horas segue o período escolhido em cima.'
+        : 'Contatos registrados na ficha, no horário de Brasília: os dias desde o começo e as horas no período escolhido em cima.',
+      // as horas ficam ao lado do mapa, para não sobrar branco na tela larga (pedido do Filipe em 03/12/2026); sem lugar, descem
       h(
         'div',
-        { class: 'pn-gh-caixa' },
+        { class: 'pn-ritmo-lado' },
         h(
           'div',
-          { class: 'pn-gh-rolo' },
+          { class: 'pn-ritmo-mapa' },
+          h('p', { class: 'pn-gh-total' }, `${plural(r.total, 'contato', 'contatos')} ${quando}`),
           h(
             'div',
-            { class: 'pn-gh' },
-            h('div', { class: 'pn-gh-meses', 'aria-hidden': 'true' }, m.meses.map(mes)),
-            h('div', { class: 'pn-gh-sem', 'aria-hidden': 'true' }, ['', 'Seg', '', 'Qua', '', 'Sex', ''].map((t) => h('span', {}, t))),
+            { class: 'pn-gh-caixa' },
             h(
               'div',
-              {
-                class: 'pn-gh-dias',
-                role: 'group',
-                'aria-label': `Contatos por dia ${quando}`,
-                onpointerleave: () => leitura.replaceChildren(dica),
-                onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(dica),
-              },
-              m.semanas.flat().map((d) => botaoDia(d, r.forte.contatos, hoje, leitura)),
+              { class: 'pn-gh-rolo' },
+              h(
+                'div',
+                { class: 'pn-gh' },
+                h('div', { class: 'pn-gh-meses', 'aria-hidden': 'true' }, m.meses.map(mes)),
+                h('div', { class: 'pn-gh-sem', 'aria-hidden': 'true' }, ['', 'Seg', '', 'Qua', '', 'Sex', ''].map((t) => h('span', {}, t))),
+                h(
+                  'div',
+                  {
+                    class: 'pn-gh-dias',
+                    role: 'group',
+                    'aria-label': `Contatos por dia ${quando}`,
+                    onpointerleave: () => leitura.replaceChildren(dica),
+                    onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(dica),
+                  },
+                  m.semanas.flat().map((d) => botaoDia(d, r.forte.contatos, hoje, leitura)),
+                ),
+              ),
             ),
+            h('div', { class: 'pn-gh-pe' }, leitura, legendaCalor('Menos', 'Mais', [0, 1, 2, 3, 4, 5])),
+          ),
+          h(
+            'p',
+            { class: 'pn-pe pn-ritmo-resumo' },
+            h('strong', {}, plural(r.ativos, 'dia', 'dias')),
+            ' com contato, média de ',
+            h('strong', {}, numero(r.media)),
+            ' por dia trabalhado. ',
+            `Mais forte: ${dataLonga(r.forte.dia)} (${numero(r.forte.contatos)}).`,
+          ),
+          // na tabela, o dia também abre a janela: um alvo maior que o quadradinho, para o toque e para quem prefere ler
+          emTabela(
+            ['Dia', 'Contatos'],
+            dias.map((d) => [h('button', { type: 'button', class: 'link', onclick: (e) => abrirDia(d, e.currentTarget) }, `${rotuloDia(d.dia)}/${d.dia.slice(0, 4)}`), d.contatos]),
           ),
         ),
-        h('div', { class: 'pn-gh-pe' }, leitura, legendaCalor('Menos', 'Mais', [0, 1, 2, 3, 4, 5])),
+        p.ritmo && blocoHoras(p.ritmo, per),
       ),
+    ),
+  )
+}
+
+// ---------- contatos por hora do dia, ao lado do mapa ----------
+// Do ritmo de public.painel_gerencial (o período por dia da semana e hora), somado por hora. Barras como as da Atividade;
+// a hora mais forte fica no petróleo mais escuro, com o número em cima, e é a parada de Tab do gráfico
+const faixa = (i) => `das ${i}h às ${(i + 1) % 24}h`
+
+function blocoHoras(ritmo, per) {
+  const { horas, total, forte } = porHora(ritmo)
+  if (!total)
+    return h('figure', { class: 'pn-horas' }, h('figcaption', { class: 'pn-gh-total' }, 'Por hora do dia'), estado({ titulo: `Nenhum contato ${per.frase}`, texto: 'Aqui aparece em que hora do dia os contatos foram feitos, no período escolhido em cima.' }))
+  const dica = 'Passe o ponteiro numa hora para ver o número.'
+  const leitura = h('span', { class: 'pn-leitura', 'aria-hidden': 'true' }, dica)
+  const mostrar = (i) => leitura.replaceChildren(h('strong', {}, horas[i] ? plural(horas[i], 'contato', 'contatos') : 'Nenhum contato'), ` ${faixa(i)}`)
+  return h(
+    'figure',
+    { class: 'pn-horas' },
+    h('figcaption', { class: 'pn-gh-total' }, `${plural(total, 'contato', 'contatos')} ${per.frase}, por hora do dia`),
+    h(
+      'div',
+      { class: 'pn-horas-caixa' },
       h(
-        'p',
-        { class: 'pn-pe pn-ritmo-resumo' },
-        h('strong', {}, plural(r.ativos, 'dia', 'dias')),
-        ' com contato, média de ',
-        h('strong', {}, numero(r.media)),
-        ' por dia trabalhado. ',
-        `Mais forte: ${dataLonga(r.forte.dia)} (${numero(r.forte.contatos)}).`,
+        'ol',
+        {
+          class: 'pn-barras',
+          'aria-label': `Contatos por hora do dia ${per.frase}. Setas para andar entre as horas.`,
+          onpointerleave: () => leitura.replaceChildren(dica),
+          onfocusout: (e) => !e.currentTarget.contains(e.relatedTarget) && leitura.replaceChildren(dica),
+        },
+        horas.map((n, i) =>
+          h(
+            'li',
+            {
+              class: i === forte ? 'pn-pico' : null,
+              tabindex: i === forte ? '0' : '-1',
+              'aria-label': `${faixa(i)}: ${n ? plural(n, 'contato', 'contatos') : 'nenhum contato'}${i === forte ? ', a hora mais forte' : ''}`,
+              onpointerenter: () => mostrar(i),
+              onfocus: () => mostrar(i),
+            },
+            i === forte && h('span', { class: 'pn-pico-num', 'aria-hidden': 'true' }, numero(n)),
+            comValor(h('span', { class: 'pn-barra' }), n ? Math.max(n / horas[forte], 0.03) : 0),
+          ),
+        ),
       ),
-      // na tabela, o dia também abre a janela: um alvo maior que o quadradinho, para o toque e para quem prefere ler
-      emTabela(
-        ['Dia', 'Contatos'],
-        dias.map((d) => [h('button', { type: 'button', class: 'link', onclick: (e) => abrirDia(d, e.currentTarget) }, `${rotuloDia(d.dia)}/${d.dia.slice(0, 4)}`), d.contatos]),
-      ),
+      h('div', { class: 'pn-eixo pn-horas-eixo', 'aria-hidden': 'true' }, horas.map((_, i) => h('span', {}, i % 6 ? '' : `${i}h`))),
+      h('div', { class: 'pn-gh-pe' }, leitura),
+    ),
+    h('p', { class: 'pn-pe pn-ritmo-resumo' }, 'Hora mais forte: ', h('strong', {}, faixa(forte)), `, com ${plural(horas[forte], 'contato', 'contatos')} (${taxa(horas[forte], total)} do período).`),
+    emTabela(
+      ['Hora', 'Contatos'],
+      horas.map((n, i) => [faixa(i), n]),
     ),
   )
 }

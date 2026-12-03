@@ -3366,6 +3366,73 @@ body:has(#aba-buscas:not([hidden]) #mapa-empresas:not([hidden]) .barra-lote:not(
   background: var(--bg-3);
 }
 
+/* ---- ao lado do mapa, os contatos por hora do dia; quando os dois não cabem lado a lado, as horas descem ---- */
+.pn-ritmo-lado {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 24px 40px;
+}
+
+/* min-width 0: no celular o mapa encolhe até a largura do quadro e a grade rola por dentro */
+.pn-ritmo-mapa {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.pn-horas {
+  flex: 1 1 300px;
+  min-width: 0;
+  margin: 0;
+}
+
+/* o mesmo contorno de areia do mapa */
+.pn-horas-caixa {
+  padding: 10px 14px 10px 10px;
+  border: 1px solid var(--borda);
+  border-radius: var(--raio-p);
+}
+
+/* a folga em cima é o lugar do número da hora mais forte; a altura fecha a caixa com a mesma altura da do mapa */
+.pn-horas .pn-barras {
+  height: 99px;
+  margin: 0;
+  padding-top: 18px;
+}
+
+.pn-horas .pn-barras li.pn-pico .pn-barra {
+  background: #255a6c;
+}
+
+.pn-pico {
+  position: relative;
+}
+
+.pn-pico-num {
+  position: absolute;
+  bottom: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  margin-bottom: 2px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* um rótulo a cada 6 horas, embaixo da coluna dele */
+.pn-horas-eixo {
+  display: grid;
+  grid-template-columns: repeat(24, minmax(0, 1fr));
+  column-gap: 2px;
+}
+
+.pn-horas-eixo span {
+  justify-self: center;
+  white-space: nowrap;
+}
+
 /* janela do dia: a data no topo e a lista do que foi feito */
 .modal-dia {
   padding: 22px 24px;

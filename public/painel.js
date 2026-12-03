@@ -115,3 +115,13 @@ export function resumoDias(contagens) {
   const forte = contagens.reduce((f, c) => (!f || c.contatos > f.contatos ? c : f), null)
   return { ativos: contagens.length, total, media: contagens.length ? Math.round((total / contagens.length) * 10) / 10 : 0, forte }
 }
+
+// ---------- contatos por hora do dia ----------
+// O banco manda o período por dia da semana e hora (ritmo); aqui se soma cada hora, de 0h a 23h, e acha a mais forte
+// (no empate, a primeira)
+export function porHora(ritmo) {
+  const horas = Array(24).fill(0)
+  for (const c of ritmo) horas[c.hora] += c.contatos
+  const total = horas.reduce((s, n) => s + n, 0)
+  return { horas, total, forte: total ? horas.indexOf(Math.max(...horas)) : null }
+}
