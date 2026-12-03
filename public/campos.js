@@ -31,6 +31,53 @@ export function empresaInicial({ empresas, admin, guardada }) {
   return { empresa: ativas.find((e) => e.id === guardada) ?? null, opcoes: ativas }
 }
 
+// ---------- cadastro e exclusão de empresa (pedido do Filipe em 17/11/2026) ----------
+// CNPJ como o banco guarda e confere (crm.cnpj_valido): 12 letras maiúsculas ou números e 2 dígitos verificadores, módulo
+// 11 com cada caractere valendo o código menos 48 (o formato com letras que a Receita usa desde julho de 2026)
+export function cnpjValido(c) {
+  if (!/^[0-9A-Z]{12}[0-9]{2}$/.test(c ?? '') || /^(.)\1{13}$/.test(c)) return false
+  const dv = (n) => {
+    const s = [...c.slice(0, n)].reduce((t, ch, i) => t + (ch.charCodeAt(0) - 48) * [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2][i + 13 - n], 0) % 11
+    return s < 2 ? 0 : 11 - s
+  }
+  return Number(c[12]) === dv(12) && Number(c[13]) === dv(13)
+}
+
+export const formatarCnpj = (c) => `${c.slice(0, 2)}.${c.slice(2, 5)}.${c.slice(5, 8)}/${c.slice(8, 12)}-${c.slice(12)}`
+
+// como os leads (vazio vira null), e o CNPJ e o CEP só com o que o banco guarda: a pessoa pode digitar com pontuação
+export function camposEmpresa(form) {
+  const out = camposLead(form)
+  if (out.cnpj) out.cnpj = out.cnpj.toUpperCase().replace(/[^0-9A-Z]/g, '')
+  if (out.cep) out.cep = out.cep.replace(/\D/g, '')
+  return out
+}
+
+// Excluir empresa não fica à mão (escolha do Filipe em 03/12/2026): só a empresa aberta agora (quem exclui está vendo o
+// que exclui) e nunca a única ativa, porque sem nenhuma ninguém entra. Devolve a empresa como está no banco ou o motivo.
+export function exclusaoEmpresa({ empresas, atualId, id }) {
+  const ativas = empresas.filter((e) => !e.deleted_at)
+  const empresa = ativas.find((e) => e.id === id)
+  if (id !== atualId) return { motivo: `Para excluir ${empresa?.nome ?? 'esta empresa'}, entre nela (Trocar, no topo) e abra Empresas de novo.` }
+  if (ativas.length < 2) return { motivo: `${empresa.nome} é a única empresa ativa e não pode ser excluída.` }
+  return { empresa }
+}
+
+// Quem perde o acesso ao excluir a empresa: os membros ativos dela. O administrador continua entrando nas outras.
+export function quemPerdeAcesso(membros) {
+  if (!membros) return 'Quem é dela perde o acesso ao sistema na hora.'
+  const n = membros.filter((m) => m.papel !== 'admin' && m.ativo).length
+  if (!n) return 'Ninguém perde o acesso: ela não tem membros ativos.'
+  return n === 1 ? '1 pessoa da equipe dela perde o acesso ao sistema na hora.' : `${n} pessoas da equipe dela perdem o acesso ao sistema na hora.`
+}
+
+// o que a janela de confirmação lista: quantos leads, quem perde o acesso e que nada é apagado (soft delete)
+export function avisoExclusaoEmpresa({ leads, membros }) {
+  const linhaLeads =
+    leads == null ? 'Não foi possível contar os leads dela agora.' : !leads ? 'Ela não tem leads.' : `Ela tem ${leads.toLocaleString('pt-BR')} ${leads === 1 ? 'lead' : 'leads'}.`
+  return [linhaLeads, quemPerdeAcesso(membros), 'Nada é apagado: a empresa e os dados dela (leads, histórico, mapa e clientes ativos) ficam guardados no CRM online, e dá para trazê-la de volta.']
+}
+
 // tira o que tem significado na sintaxe de filtro do PostgREST (vírgula, parênteses, curingas, aspas)
 export const termoBusca = (q) =>
   String(q ?? '')

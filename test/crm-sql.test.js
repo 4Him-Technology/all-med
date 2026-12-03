@@ -722,8 +722,11 @@ function scriptDeVolta(arquivo) {
   const topo = linhas.slice(0, linhas.findIndex((l) => !l.startsWith('--')))
   return topo.filter((l) => /^-- (drop|create|alter|revoke|grant) /.test(l)).map((l) => l.slice(3)).join('\n')
 }
-// o que o topo da migration de várias empresas manda rodar para voltar: o script dele e a função do Painel de antes
+const MIGRATION_CADASTRO = ARQUIVOS.find((n) => n.endsWith('_empresa_cadastro.sql'))
+// o que o topo da migration de várias empresas manda rodar para voltar: o script dele e a função do Painel de antes.
+// Antes, a do cadastro da empresa, que mexe nas mesmas funções de acesso e lê public.empresas.
 async function voltarVariasEmpresas(banco) {
+  await banco.exec(scriptDeVolta(MIGRATION_CADASTRO))
   await banco.exec(scriptDeVolta(MIGRATION_EMPRESAS))
   const painel = readFileSync(new URL('20261112200000_painel_mais_cortes.sql', MIGRATIONS), 'utf8')
   await banco.exec(painel.match(/create or replace function public\.painel_gerencial[\s\S]*?\$fn\$;/)[0])
@@ -971,12 +974,22 @@ test('Várias empresas: cada membro é de uma empresa e vê só a equipe dela; e
   await b.query(`insert into public.membros (user_id, email, nome, papel) values ($1, 'hel@x.com', 'Hel', 'admin')`, [HEL])
   assert.deepEqual((await c(HEL, 'select nome from public.empresas order by nome')).map((e) => e.nome), ['All Med', 'Empresa B'])
   // empresa excluída (deleted_at): quem é dela não abre mais nada, nem o Painel; a administradora ainda a vê, para trazer de volta
+  const telas = async (uid) => (await c(uid, 'select public.minhas_telas() as t'))[0].t
+  assert.deepEqual(await telas(GUI), [...TODAS, 'painel'])
   await c(ANA, 'update public.empresas set deleted_at = now() where id = $1', [B])
   assert.equal((await c(GUI, 'select * from public.leads')).length, 0)
-  assert.equal((await c(GUI, 'select * from public.empresas')).length, 0)
+  assert.equal((await c(GUI, 'select id from public.empresas')).length, 0)
   assert.equal((await c(GUI, 'select public.painel_gerencial() as p'))[0].p, null)
   await assert.rejects(c(GUI, `insert into public.leads (nome) values ('Depois de excluída')`), /row-level security/)
   assert.equal((await c(ANA, 'select id from public.empresas where id = $1', [B])).length, 1)
+  // nem tela nenhuma: a API do PC (Prospecção e buscas do Google) confere esta lista, e não os dados do CRM online
+  assert.deepEqual(await telas(GUI), [])
+  assert.deepEqual(await c(GUI, `select crm.pode('prospeccao', 'buscas') as p`), [{ p: false }])
+  // quem é da outra empresa e a administradora seguem iguais; trazer a empresa de volta devolve as telas
+  assert.deepEqual(await telas(BRUNO), [...TODAS, 'painel'])
+  assert.deepEqual(await telas(ANA), [...TODAS, 'painel'])
+  await c(ANA, 'update public.empresas set deleted_at = null where id = $1', [B])
+  assert.deepEqual(await telas(GUI), [...TODAS, 'painel'])
 })
 
 // o que a janela Empresas faz (só o administrador): criar, renomear e excluir, que é preencher deleted_at
@@ -1007,6 +1020,108 @@ test('Várias empresas: o script de volta tira as empresas e devolve as chaves �
   assert.deepEqual(lote.map((l) => l.nome), ['Novo'])
   assert.equal((await comoEm(banco, ANA, 'select * from public.leads_kanban')).length, 2)
   assert.equal((await comoEm(banco, ANA, 'select public.painel_gerencial(null, null) as p'))[0].p.atual.leads_novos, 2)
+})
+
+// ---------- cadastro da empresa (pedido do Filipe em 17/11/2026: "para cadastrar, deve pegar mais informações da empresa") ----------
+// Campos escolhidos por ele em 03/12/2026; só o nome é obrigatório.
+const CADASTRO = {
+  razao_social: 'Clínica Exemplo Ltda',
+  cnpj: '11222333000181',
+  telefone: '(11) 3333-4444',
+  email: 'contato@exemplo.com.br',
+  endereco: 'Rua das Flores, 100',
+  complemento: 'Sala 2',
+  bairro: 'Centro',
+  cep: '01001000',
+  cidade: 'São Paulo',
+  uf: 'SP',
+  responsavel: 'Maria Souza',
+  responsavel_telefone: '(11) 98888-7777',
+  responsavel_email: 'maria@exemplo.com.br',
+  observacoes: 'Atende de segunda a sexta.',
+}
+const inserirEmpresa = (c, uid, campos) => {
+  const cols = Object.keys(campos)
+  return c(uid, `insert into public.empresas (${cols.join(',')}) values (${cols.map((_, i) => `$${i + 1}`).join(',')}) returning id`, Object.values(campos))
+}
+const cadastroDe = async (c, uid, id) => (await c(uid, 'select * from public.empresas_cadastro() where id = $1', [id]))[0]
+const so = (linha, chaves) => Object.fromEntries(chaves.map((k) => [k, linha[k]]))
+
+test('Empresas: a administradora cadastra a empresa com os dados dela e edita depois; só o nome é obrigatório', async () => {
+  const { c } = await empresasProntas()
+  const [{ id }] = await inserirEmpresa(c, ANA, { nome: 'Clínica Exemplo', ...CADASTRO })
+  assert.deepEqual(so(await cadastroDe(c, ANA, id), Object.keys(CADASTRO)), CADASTRO)
+  // só com o nome, o resto fica vazio para completar depois
+  const [{ id: simples }] = await inserirEmpresa(c, ANA, { nome: 'Só o Nome' })
+  assert.equal((await cadastroDe(c, ANA, simples)).cnpj, null)
+  // editar troca e limpa campos; o CNPJ novo também é conferido (aqui, um com letras, do formato que a Receita usa desde 2026)
+  await c(ANA, `update public.empresas set telefone = null, cidade = 'Campinas', cnpj = '12ABC34501DE35' where id = $1`, [id])
+  assert.deepEqual(so(await cadastroDe(c, ANA, id), ['telefone', 'cidade', 'cnpj']), { telefone: null, cidade: 'Campinas', cnpj: '12ABC34501DE35' })
+  // a lista do cadastro vem em ordem de nome e sem as excluídas
+  await c(ANA, 'update public.empresas set deleted_at = now() where id = $1', [simples])
+  const nomes = (await c(ANA, 'select nome from public.empresas_cadastro()')).map((e) => e.nome)
+  assert.deepEqual(nomes, [...nomes].sort((a, b) => a.localeCompare(b)))
+  assert.ok(nomes.includes('Clínica Exemplo') && !nomes.includes('Só o Nome'))
+})
+
+test('Empresas: o banco recusa CNPJ com dígito errado, CNPJ repetido entre as ativas e campo fora do formato', async () => {
+  const { c } = await empresasProntas()
+  const [{ id }] = await inserirEmpresa(c, ANA, { nome: 'Conferida', cnpj: '98765432000198' })
+  const recusa = (campos, motivo) => assert.rejects(c(ANA, `update public.empresas set ${Object.keys(campos).map((k, i) => `${k} = $${i + 2}`).join(', ')} where id = $1`, [id, ...Object.values(campos)]), motivo, JSON.stringify(campos))
+  // dígito verificador errado, todos iguais, com pontuação (a tela tira antes de gravar), letra minúscula e curto
+  for (const cnpj of ['98765432000199', '00000000000000', '11111111111111', '98.765.432/0001-98', '12abc34501de35', '9876543200019']) await recusa({ cnpj }, /empresas_cnpj_check/)
+  await recusa({ uf: 'XX' }, /empresas_uf_check/)
+  await recusa({ cep: '01001-000' }, /empresas_cep_check/)
+  await recusa({ email: 'sem-arroba.com' }, /empresas_email_check/)
+  await recusa({ responsavel_email: 'maria@' }, /empresas_responsavel_email_check/)
+  await recusa({ razao_social: '  ' }, /empresas_razao_social_check/)
+  await recusa({ observacoes: 'x'.repeat(2001) }, /empresas_observacoes_check/)
+  await recusa({ telefone: '9'.repeat(51) }, /empresas_telefone_check/)
+  // o mesmo CNPJ não entra em duas empresas ativas; excluída a primeira, ele fica livre
+  await assert.rejects(inserirEmpresa(c, ANA, { nome: 'Repetida', cnpj: '98765432000198' }), /empresas_cnpj_unico/)
+  await c(ANA, 'update public.empresas set deleted_at = now() where id = $1', [id])
+  assert.equal((await inserirEmpresa(c, ANA, { nome: 'Sucessora', cnpj: '98765432000198' })).length, 1)
+})
+
+test('Empresas: o cadastro só a administradora lê e grava; o membro lê só o nome da empresa dele', async () => {
+  const { b, A, c } = await empresasProntas()
+  // o membro lê o que a tela usa para entrar (id, nome e se foi excluída), nada do cadastro
+  assert.deepEqual(await c(BRUNO, 'select id, nome, deleted_at from public.empresas'), [{ id: A, nome: 'All Med', deleted_at: null }])
+  for (const coluna of ['razao_social', 'cnpj', 'responsavel_telefone', 'responsavel_email', '*']) await assert.rejects(c(BRUNO, `select ${coluna} from public.empresas`), /permission denied/, coluna)
+  for (const uid of [BRUNO, GUI, CARLA]) assert.deepEqual(await c(uid, 'select * from public.empresas_cadastro()'), [], uid)
+  // nem grava: a RLS recusa a linha nova e não acha a dele para mudar
+  await assert.rejects(inserirEmpresa(c, BRUNO, { nome: 'Do Bruno', cnpj: '45678901000175' }), /row-level security/)
+  assert.deepEqual(await c(BRUNO, `update public.empresas set razao_social = 'Tomada', responsavel_email = 'eu@x.com' returning id`), [])
+  // visitante sem login não chama a função
+  await b.exec('set role anon')
+  try {
+    await assert.rejects(b.query('select * from public.empresas_cadastro()'), /permission denied/)
+  } finally {
+    await b.exec('reset role')
+  }
+  // o dado pessoal fica marcado no banco (LGPD): o responsável é uma pessoa
+  const marcadas = (await b.query(`select attname as coluna from pg_attribute where attrelid = 'public.empresas'::regclass and col_description(attrelid, attnum) like 'Sensível: dado pessoal%' order by attname`)).rows
+  assert.deepEqual(marcadas.map((m) => m.coluna), ['responsavel', 'responsavel_email', 'responsavel_telefone'])
+})
+
+test('Empresas: a migration do cadastro roda de novo sem erro, e o script de volta guarda o cadastro numa cópia antes de tirar as colunas', async () => {
+  const banco = new PGlite()
+  await banco.exec(AUTH_SUPABASE)
+  await migrar(banco)
+  await banco.exec(readFileSync(new URL(MIGRATION_CADASTRO, MIGRATIONS), 'utf8'))
+  await banco.query(`insert into auth.users values ($1, 'ana@x.com'), ($2, 'bruno@x.com')`, [ANA, BRUNO])
+  await banco.query(`insert into public.membros (user_id, email, nome, papel) values ($1, 'ana@x.com', 'Ana', 'admin'), ($2, 'bruno@x.com', 'Bruno', 'membro')`, [ANA, BRUNO])
+  await banco.query('insert into public.membro_telas (user_id, tela) select $1, unnest($2::text[])::public.tela', [BRUNO, TODAS])
+  await banco.query(`update public.empresas set cnpj = '11222333000181', responsavel = 'Maria Souza'`)
+  await banco.exec(scriptDeVolta(MIGRATION_CADASTRO))
+  // as colunas e a função saíram; a cópia, fora do alcance do site, guarda o que estava cadastrado
+  assert.equal((await banco.query(`select count(*)::int as n from information_schema.columns where table_schema = 'public' and table_name = 'empresas' and column_name = 'cnpj'`)).rows[0].n, 0)
+  assert.equal((await banco.query(`select to_regprocedure('public.empresas_cadastro()') as f`)).rows[0].f, null)
+  assert.deepEqual((await banco.query('select nome, cnpj, responsavel from crm.empresas_copia')).rows, [{ nome: 'All Med', cnpj: '11222333000181', responsavel: 'Maria Souza' }])
+  await assert.rejects(comoEm(banco, ANA, 'select * from crm.empresas_copia'), /permission denied/)
+  // o site de antes lê a empresa inteira e o membro segue trabalhando
+  assert.equal((await comoEm(banco, BRUNO, 'select * from public.empresas')).length, 1)
+  assert.equal((await comoEm(banco, BRUNO, `insert into public.leads (nome) values ('Depois da volta') returning nome`)).length, 1)
 })
 
 // ---------- excluir registro do histórico (pedido do Filipe em 16/11/2026) ----------

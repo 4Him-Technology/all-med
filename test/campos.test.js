@@ -1,6 +1,77 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { avisoKanban, buscaMaps, camposLead, empresaInicial, mensagemErro, resumoBusca, TEMPERATURAS_KANBAN, termoBusca, ultimoContato } from '../public/campos.js'
+import {
+  avisoExclusaoEmpresa,
+  avisoKanban,
+  buscaMaps,
+  camposEmpresa,
+  camposLead,
+  cnpjValido,
+  empresaInicial,
+  exclusaoEmpresa,
+  formatarCnpj,
+  mensagemErro,
+  quemPerdeAcesso,
+  resumoBusca,
+  TEMPERATURAS_KANBAN,
+  termoBusca,
+  ultimoContato,
+} from '../public/campos.js'
+
+test('CNPJ: confere os dois dígitos verificadores, também no formato com letras da Receita (o mesmo que o banco confere)', () => {
+  for (const c of ['11222333000181', '98765432000198', '45678901000175', '12ABC34501DE35']) assert.equal(cnpjValido(c), true, c)
+  for (const c of ['11222333000182', '00000000000000', '11111111111111', '11.222.333/0001-81', '12abc34501de35', '1122233300018', '12ABC34501DE3X', '', null]) assert.equal(cnpjValido(c), false, String(c))
+  assert.equal(formatarCnpj('11222333000181'), '11.222.333/0001-81')
+  assert.equal(formatarCnpj('12ABC34501DE35'), '12.ABC.345/01DE-35')
+})
+
+test('cadastro da empresa: o formulário vira as colunas, com o CNPJ e o CEP só com os caracteres que o banco guarda', () => {
+  assert.deepEqual(camposEmpresa({ nome: ' Clínica B ', razao_social: '', cnpj: '12.abc.345/01de-35', cep: '01001-000', uf: 'SP', observacoes: '  ' }), {
+    nome: 'Clínica B',
+    razao_social: null,
+    cnpj: '12ABC34501DE35',
+    cep: '01001000',
+    uf: 'SP',
+    observacoes: null,
+  })
+  // vazio continua vazio (limpar o campo na edição grava null)
+  assert.deepEqual(camposEmpresa({ cnpj: ' ', cep: '' }), { cnpj: null, cep: null })
+})
+
+test('excluir empresa: só a empresa aberta agora, e nunca a única ativa', () => {
+  const allMed = { id: 'a', nome: 'All Med', deleted_at: null }
+  const b = { id: 'b', nome: 'Empresa B', deleted_at: null }
+  const excluida = { id: 'c', nome: 'Empresa C', deleted_at: '2026-11-16T12:00:00Z' }
+  // dentro da Empresa B, com outra ativa: pode, com o nome que está no banco agora (renomeada na mesma janela)
+  assert.deepEqual(exclusaoEmpresa({ empresas: [allMed, { ...b, nome: 'Clínica B' }], atualId: 'b', id: 'b' }), { empresa: { ...b, nome: 'Clínica B' } })
+  // outra empresa que não a aberta: diz como fazer
+  assert.deepEqual(exclusaoEmpresa({ empresas: [allMed, b], atualId: 'a', id: 'b' }), { motivo: 'Para excluir Empresa B, entre nela (Trocar, no topo) e abra Empresas de novo.' })
+  // na tela de escolha (nenhuma aberta) também
+  assert.deepEqual(exclusaoEmpresa({ empresas: [allMed, b], atualId: null, id: 'a' }), { motivo: 'Para excluir All Med, entre nela (Trocar, no topo) e abra Empresas de novo.' })
+  // a única ativa não sai: sem nenhuma, ninguém entra no sistema
+  assert.deepEqual(exclusaoEmpresa({ empresas: [allMed, excluida], atualId: 'a', id: 'a' }), { motivo: 'All Med é a única empresa ativa e não pode ser excluída.' })
+})
+
+test('excluir empresa: a confirmação conta quem perde o acesso (membro ativo; o administrador segue nas outras)', () => {
+  const admin = { papel: 'admin', ativo: true }
+  const membro = { papel: 'membro', ativo: true }
+  const desativado = { papel: 'membro', ativo: false }
+  assert.equal(quemPerdeAcesso([admin, membro, membro, desativado]), '2 pessoas da equipe dela perdem o acesso ao sistema na hora.')
+  assert.equal(quemPerdeAcesso([admin, membro]), '1 pessoa da equipe dela perde o acesso ao sistema na hora.')
+  assert.equal(quemPerdeAcesso([admin, desativado]), 'Ninguém perde o acesso: ela não tem membros ativos.')
+  // a equipe não carregou: a frase não inventa número
+  assert.equal(quemPerdeAcesso(null), 'Quem é dela perde o acesso ao sistema na hora.')
+})
+
+test('excluir empresa: a janela diz quantos leads e quem perde o acesso, e que nada é apagado', () => {
+  const guardado = 'Nada é apagado: a empresa e os dados dela (leads, histórico, mapa e clientes ativos) ficam guardados no CRM online, e dá para trazê-la de volta.'
+  const membros = [{ papel: 'membro', ativo: true }]
+  assert.deepEqual(avisoExclusaoEmpresa({ leads: 1234, membros }), ['Ela tem 1.234 leads.', '1 pessoa da equipe dela perde o acesso ao sistema na hora.', guardado])
+  assert.equal(avisoExclusaoEmpresa({ leads: 1, membros })[0], 'Ela tem 1 lead.')
+  assert.equal(avisoExclusaoEmpresa({ leads: 0, membros })[0], 'Ela não tem leads.')
+  // a contagem não veio: não inventa número
+  assert.equal(avisoExclusaoEmpresa({ leads: null, membros: null })[0], 'Não foi possível contar os leads dela agora.')
+})
 
 test('empresa depois do login: o membro entra direto na dele; o administrador escolhe, a não ser que já tenha escolhido nesta aba', () => {
   const allMed = { id: 'a', nome: 'All Med', deleted_at: null }

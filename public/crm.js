@@ -31,14 +31,19 @@ const daEmpresa = () => {
 // o membro recebe só a dele; o administrador, todas (inclusive as excluídas, que a tela não oferece)
 export const listarEmpresas = async () => ok(await cliente().from('empresas').select('id,nome,deleted_at').order('nome')).data
 
-// criar, renomear e excluir empresa: só o administrador (RLS). Excluir não apaga: preenche deleted_at, e quem é dela perde o acesso
-const nomeRepetido = (error) => {
-  if (error?.code === '23505') throw new Error('Já existe uma empresa com esse nome.')
+// o cadastro completo das empresas ativas: só o administrador recebe (o membro lê só id, nome e datas da dele)
+export const cadastroEmpresas = async () => ok(await cliente().rpc('empresas_cadastro')).data
+
+// criar, editar e excluir empresa: só o administrador (RLS). Excluir não apaga: preenche deleted_at, e quem é dela perde o acesso
+const repetida = (error) => {
+  if (error?.code === '23505') throw new Error(error.message?.includes('cnpj') ? 'Já existe uma empresa ativa com esse CNPJ.' : 'Já existe uma empresa com esse nome.')
   ok({ error })
 }
-export const criarEmpresa = async (nome) => nomeRepetido((await cliente().from('empresas').insert({ nome })).error)
-export const renomearEmpresa = async (id, nome) => nomeRepetido((await cliente().from('empresas').update({ nome }).eq('id', id)).error)
+export const criarEmpresa = async (campos) => repetida((await cliente().from('empresas').insert(campos)).error)
+export const salvarEmpresa = async (id, campos) => repetida((await cliente().from('empresas').update(campos).eq('id', id)).error)
 export const excluirEmpresa = async (id) => ok(await cliente().from('empresas').update({ deleted_at: new Date().toISOString() }).eq('id', id))
+// os leads da empresa aberta (sem os arquivados), para a confirmação de excluir dizer quantos são
+export const contarLeads = async () => ok(await cliente().from('leads').select('id', { count: 'exact', head: true }).eq('empresa_id', daEmpresa()).is('deleted_at', null)).count
 
 // Uma consulta só para o quadro inteiro (antes eram sete, uma por coluna, e a tela levava uns 2 a 3 s)
 // shortcut: traz os 1000 leads ativos mais recentes; acima disso os totais das colunas ficam por baixo (avisado na tela)
