@@ -10,7 +10,7 @@ const EMAIL = /^[^\s@,]+@[^\s@,]+\.[^\s@,]+$/
 // shortcut: chama as funções SQL pelo servidor local; no Supabase vira supabase.rpc(nome, args), com os mesmos nomes e argumentos
 const rpc = (nome, args = {}) => api(`/api/rpc/${nome}`, { method: 'POST', body: args })
 
-const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']
+export const UFS = ['AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT', 'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO']
 const fmtCnpj = (c) => c.replace(/^(\d{2})(\d{3})(\d{3})(\d{4})(\d{2})$/, '$1.$2.$3/$4-$5')
 const fmtCnae = (c) => {
   const s = String(c ?? '').padStart(7, '0')

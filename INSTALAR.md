@@ -292,7 +292,7 @@ Para voltar atrás: reverta o PR no GitHub. Nada muda no banco.
 
 ### Etapa 3: empresas e pessoas em cada uma
 
-Quem é **Administrador** ganha a janela **Empresas**, no ícone da conta e também na tela de escolha (**Criar, renomear ou excluir empresas**): cria uma empresa nova, muda o nome de uma e exclui. Excluir não apaga nada: quem é da empresa perde o acesso na hora, e os leads, o histórico e o mapa dela ficam guardados no CRM online. O nome não se repete entre as empresas que existem. Ao fechar a janela depois de mudar alguma coisa, a página carrega de novo, já com os botões e o nome no topo atualizados.
+Quem é **Administrador** ganha a janela **Empresas**, no ícone da conta e também na tela de escolha (hoje **Cadastrar e editar empresas**; ver "Cadastro completo da empresa e exclusão com confirmação"): cria uma empresa nova, muda o nome de uma e exclui. Excluir não apaga nada: quem é da empresa perde o acesso na hora, e os leads, o histórico e o mapa dela ficam guardados no CRM online. O nome não se repete entre as empresas que existem. Ao fechar a janela depois de mudar alguma coisa, a página carrega de novo, já com os botões e o nome no topo atualizados.
 
 **Usuários e acessos** passa a mostrar a equipe da empresa em que você está e os administradores, que aparecem com "Abre todas as empresas e todas as telas". Quem você cadastra como **Membro** entra nessa empresa e só vê os dados dela; quem você cadastra como **Administrador** entra em todas as empresas. Não existe administrador de uma empresa só: todo administrador abre todas (decisão do Filipe em 16/11/2026). A função `usuarios` confere, com a chave secreta, se a empresa existe e não foi excluída antes de criar a conta.
 
@@ -305,8 +305,8 @@ Se a função for publicada antes do site, cadastrar alguém como Membro respond
 
 **A Empresa B já pode ser criada.** Pela tela:
 
-1. Entre no site e clique no ícone da conta, no canto do topo, e depois em **Empresas** (ou, na tela de escolha, em **Criar, renomear ou excluir empresas**).
-2. Em **Nova empresa**, digite o nome e clique em **Criar**. Feche a janela: a página carrega de novo.
+1. Entre no site e clique no ícone da conta, no canto do topo, e depois em **Empresas** (ou, na tela de escolha, em **Cadastrar e editar empresas**).
+2. Clique em **Nova empresa**, preencha o nome (e o resto do cadastro, se quiser) e clique em **Criar empresa**. Feche a janela: a página carrega de novo.
 3. Clique em **Trocar**, embaixo de Leads Maps, e escolha a empresa nova.
 4. No ícone da conta, abra **Usuários e acessos**, cadastre as pessoas dela como Membro e marque as telas de cada uma.
 
@@ -343,6 +343,36 @@ Para voltar atrás: primeiro reverta o PR no GitHub (o site volta ao mapa de cal
 O quadro "Ritmo dos contatos" troca as folhas por mês pelo mapa de contribuições do GitHub: uma coluna por semana, sempre o último ano, e o clique no dia continua abrindo o que foi feito nele. Usa as mesmas funções do banco, então é só aprovar o PR no GitHub (o site atualiza sozinho); não precisa de SQL nem de mexer no PC.
 
 Para voltar atrás: reverta o PR no GitHub; o site volta às folhas por mês.
+
+## Cadastro completo da empresa e exclusão com confirmação
+
+Pedido do Filipe em 17/11/2026, com os campos escolhidos por ele em 03/12/2026. A janela **Empresas** (ícone da conta, ou **Cadastrar e editar empresas** na tela de escolha) passa a ser uma lista: cada empresa com a razão social, o CNPJ, a cidade e o responsável, e o botão **Editar**. **Nova empresa** e **Editar** abrem o cadastro completo: nome fantasia (o que aparece no topo, o único obrigatório), razão social, CNPJ, telefone, e-mail, endereço (rua e número, complemento, bairro, cidade, UF e CEP), responsável com telefone e e-mail, e observações. O CNPJ é conferido pelos dígitos verificadores (também o formato novo, com letras) e não se repete entre as empresas ativas.
+
+Excluir fica no fim da edição da empresa em que você está trabalhando (para excluir outra, entre nela pelo **Trocar**), e nunca na única empresa ativa. A confirmação abre no meio da tela com quantos leads ela tem, quantas pessoas da equipe perdem o acesso e que nada é apagado, e o botão só liga depois de digitar o nome da empresa. Ao confirmar, a página volta para a escolha de empresas. Quem é da empresa excluída perde o acesso na hora, inclusive às abas do PC.
+
+Só o administrador grava e lê o cadastro. O membro continua lendo só o nome da empresa dele, que é o que a tela usa. O nome, o telefone e o e-mail do responsável ficam marcados no banco como dado pessoal. Não precisa mexer no PC.
+
+1. **Banco:** em **SQL Editor**, numa consulta nova, cole o conteúdo de `supabase/migrations/20261203120000_empresa_cadastro.sql` e clique em **Run**. Ela acrescenta as colunas do cadastro em `public.empresas` (todas vazias nas empresas que já existem), cria a função `public.empresas_cadastro` e troca as funções de acesso `crm.pode` e `crm.membro_ativo`. Não muda nenhum dado e pode rodar de novo sem erro. Se a `20261117120000_empresa_excluida_sem_telas.sql` da branch antiga tiver rodado, não tem problema: esta troca as mesmas funções pela mesma versão.
+2. **Site:** aprove o PR no GitHub (o site atualiza sozinho).
+
+Rode o banco antes de aprovar o PR. O site de hoje continua funcionando com o banco novo; já o site novo com o banco antigo abre a janela Empresas com "Não foi possível carregar as empresas".
+
+Para conferir, no **SQL Editor** (as três colunas dão true):
+
+```sql
+select to_regprocedure('public.empresas_cadastro()') is not null as funcao,
+  exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'empresas' and column_name = 'cnpj') as colunas,
+  pg_get_functiondef('crm.pode(public.tela[])'::regprocedure) like '%public.empresas%' as acesso;
+```
+
+Teste no site: entre numa empresa, abra **Empresas**, clique em **Editar** na dela e complete o cadastro. Para ver a exclusão sem perder nada, crie uma empresa "Teste", entre nela pelo **Trocar**, abra **Empresas**, **Editar** na Teste e, no fim, **Excluir Teste…**: a confirmação mostra os números e só libera o botão com "Teste" digitado.
+
+Para trazer de volta uma empresa excluída (se o nome e o CNPJ não foram usados de novo): `update public.empresas set deleted_at = null where nome = '<empresa>';`. Quem é dela volta a entrar.
+
+Para voltar atrás, nesta ordem:
+
+1. Reverta o PR no GitHub: o site de antes funciona com o banco novo.
+2. No **SQL Editor**, copie as linhas do topo da migration que começam com `-- create`, `-- revoke`, `-- drop`, `-- alter` e `-- grant`, sem o `-- ` do começo, e rode. A primeira linha guarda o cadastro numa cópia (`crm.empresas_copia`, fora do alcance do site) antes de tirar as colunas, porque tirar as colunas apaga o que estava nelas. As empresas e os nomes continuam iguais.
 
 ## Atualizar o sistema
 

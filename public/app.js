@@ -1,9 +1,9 @@
 import { acompanharBuscas, iniciarBuscas } from './buscas-mapa.js'
-import { avisoKanban, buscaMaps, camposLead, empresaInicial, resumoBusca, TEMPERATURAS_KANBAN, ultimoContato } from './campos.js'
+import { avisoExclusaoEmpresa, avisoKanban, buscaMaps, camposEmpresa, camposLead, cnpjValido, empresaInicial, exclusaoEmpresa, formatarCnpj, resumoBusca, TEMPERATURAS_KANBAN, ultimoContato } from './campos.js'
 import { clienteDe, prepararClientes } from './clientes.js'
 import * as crm from './crm.js'
 import { abrirMapa, carregarLeaflet } from './mapa.js'
-import { carregarProspeccao } from './prospeccao.js'
+import { carregarProspeccao, UFS } from './prospeccao.js'
 import { carregarClientes } from './tela-clientes.js'
 import { carregarPainel } from './tela-painel.js'
 import { ROTULOS as R, STATUS } from './rotulos.js'
@@ -1009,99 +1009,190 @@ function mostrarEmpresaNoTopo(e) {
   })
 }
 
-// Janela Empresas (só o administrador; o banco recusa os outros): criar, renomear e excluir. Ao fechar depois de mudar
-// alguma, a página carrega de novo, para os botões de escolha e o nome no topo virem certos.
+// Janela Empresas (só o administrador, pelo menu da conta ou pela tela de escolha; o banco recusa os outros).
+// Pedido do Filipe em 17/11/2026: cadastrar e excluir com mais detalhes. A lista mostra cada empresa com o que tem de
+// cadastro e o botão Editar; Nova empresa e Editar abrem o formulário completo na mesma janela. Excluir fica no fim da
+// edição da empresa aberta agora (escolha dele em 03/12/2026), com a confirmação no meio da tela e o nome digitado.
+// Ao fechar depois de mudar alguma, a página carrega de novo, para os botões de escolha e o nome no topo virem certos.
 let empresasMudaram = false
 function abrirEmpresas() {
   $('#menu-conta').hidePopover()
   const dlg = $('#dlg-novo')
-  const lista = h('ul', { class: 'lista-empresas', 'aria-label': 'Empresas' })
+  dlg.addEventListener('close', () => empresasMudaram && location.reload(), { once: true })
+  listaEmpresas(dlg)
+  dlg.showModal()
+}
+
+// a lista das ativas, com nome, razão social e CNPJ, cidade e responsável; o foco volta ao Editar da empresa de onde veio
+async function listaEmpresas(dlg, focoId) {
+  let empresas = []
+  const nova = h('button', { type: 'button', class: 'primario', autofocus: true, onclick: () => formEmpresa(dlg, null, empresas) }, icone('mais'), 'Nova empresa')
+  const lista = h('ul', { class: 'lista-empresas', 'aria-label': 'Empresas ativas', 'aria-busy': 'true' }, h('li', {}, esqueleto('linha')), h('li', {}, esqueleto('linha')))
   dlg.replaceChildren(
     h(
       'div',
       { class: 'janela-empresas' },
       h('header', { class: 'drawer-topo' }, h('h2', { id: 'novo-titulo' }, 'Empresas'), botaoFechar(dlg)),
-      h(
-        'form',
-        {
-          class: 'nova-empresa',
-          onsubmit: enviar(
-            async (d, form) => {
-              await crm.criarEmpresa(String(d.nome).trim())
-              form.reset()
-              empresasMudaram = true
-              carregarEmpresas(lista)
-            },
-            'Empresa criada. Ela aparece nos botões de escolha ao fechar esta janela.',
-            'Criando…',
-          ),
-        },
-        campo('Nova empresa', 'nome', '', { required: true, maxlength: '100', autofocus: true }),
-        h('button', { class: 'primario' }, 'Criar'),
-      ),
-      h('p', { class: 'muted pequeno' }, 'Excluir tira o acesso de quem é da empresa na hora. Os leads, o histórico e o mapa dela ficam guardados no CRM online.'),
+      h('div', { class: 'empresas-topo' }, h('p', { class: 'muted pequeno' }, 'Cada empresa tem os seus leads, mapa, clientes e equipe. Em Editar você vê e completa o cadastro.'), nova),
       lista,
     ),
   )
-  dlg.addEventListener('close', () => empresasMudaram && location.reload(), { once: true })
-  dlg.showModal()
-  carregarEmpresas(lista)
-}
-
-async function carregarEmpresas(lista) {
-  if (!lista.childElementCount) lista.replaceChildren(h('li', {}, esqueleto('linha')))
+  // na primeira vez o autofocus põe o foco em Nova empresa; voltando do formulário, a janela já está aberta
+  if (dlg.open) nova.focus()
   try {
-    const empresas = (await crm.listarEmpresas()).filter((e) => !e.deleted_at)
-    lista.replaceChildren(...empresas.map((e) => linhaEmpresa(e, lista)))
+    empresas = await crm.cadastroEmpresas()
+    lista.replaceChildren(...empresas.map((e) => cartaoEmpresa(e, () => formEmpresa(dlg, e, empresas))))
+    if (!empresas.length) lista.replaceChildren(h('li', {}, estado({ titulo: 'Nenhuma empresa ativa', texto: 'Clique em Nova empresa para cadastrar a primeira.' })))
   } catch (err) {
     lista.replaceChildren(h('li', {}, estado({ tipo: 'erro', titulo: 'Não foi possível carregar as empresas', texto: err.message })))
   }
+  lista.removeAttribute('aria-busy')
+  // sem tirar o foco de quem já saiu de Nova empresa enquanto a lista carregava
+  if (focoId && document.activeElement === nova) lista.querySelector(`[data-id="${focoId}"]`)?.focus()
 }
 
-// o nome fica num campo: mudar e clicar em Renomear grava
-const linhaEmpresa = (e, lista) =>
-  h(
+const cartaoEmpresa = (e, editar) => {
+  const linhas = [
+    [e.razao_social, e.cnpj && `CNPJ ${formatarCnpj(e.cnpj)}`],
+    [[e.cidade, e.uf].filter(Boolean).join('/'), e.responsavel && `Responsável: ${e.responsavel}`],
+  ]
+    .map((l) => l.filter(Boolean).join(' · '))
+    .filter(Boolean)
+  return h(
     'li',
-    {},
+    { class: 'cartao-empresa' },
     h(
-      'form',
-      {
-        class: 'linha-empresa',
-        onsubmit: async (ev) => {
-          ev.preventDefault()
-          const nome = ev.currentTarget.elements.nome.value.trim()
-          if (!nome || nome === e.nome) return
-          const restaurar = carregando(ev.currentTarget.querySelector('button'), 'Salvando…')
-          try {
-            await crm.renomearEmpresa(e.id, nome)
-            toast(`${e.nome} agora se chama ${nome}`)
-            empresasMudaram = true
-            carregarEmpresas(lista)
-          } catch (err) {
-            toast(err.message, 'erro')
-            restaurar()
-          }
+      'div',
+      {},
+      h('strong', {}, e.nome, e.id === empresaAtual?.id && h('span', { class: 'etiqueta-aberta' }, 'Aberta agora')),
+      linhas.length ? linhas.map((l) => h('span', { class: 'muted pequeno' }, l)) : h('span', { class: 'muted pequeno' }, 'Só o nome cadastrado. Em Editar você completa.'),
+    ),
+    h('button', { type: 'button', 'data-id': e.id, 'aria-label': `Editar ${e.nome}`, onclick: editar }, 'Editar'),
+  )
+}
+
+const UF = Object.fromEntries(UFS.map((u) => [u, u]))
+const EMAIL = { type: 'email', maxlength: '200', spellcheck: 'false', pattern: '[^\\s@,]+@[^\\s@,]+\\.[^\\s@,]+', title: 'Use o formato nome@empresa.com.br' }
+const grupo = (titulo, ...filhos) => h('fieldset', { class: 'grade' }, h('legend', {}, titulo), ...filhos)
+
+// O formulário completo, para criar (e = null) ou editar. Só o nome é obrigatório; o banco confere de novo cada campo.
+function formEmpresa(dlg, e, empresas) {
+  const v = e ?? {}
+  const voltar = () => listaEmpresas(dlg, e?.id)
+  // o CNPJ é conferido enquanto a pessoa digita (os dígitos verificadores), e não só quando o banco recusa
+  const cnpj = h('input', {
+    name: 'cnpj',
+    value: v.cnpj ? formatarCnpj(v.cnpj) : '',
+    autocomplete: 'off',
+    spellcheck: 'false',
+    maxlength: '18',
+    placeholder: '00.000.000/0000-00',
+    oninput: (ev) => {
+      const c = camposEmpresa({ cnpj: ev.currentTarget.value }).cnpj
+      ev.currentTarget.setCustomValidity(!c || cnpjValido(c) ? '' : 'CNPJ inválido: confira os 14 caracteres.')
+    },
+  })
+  dlg.replaceChildren(
+    h(
+      'div',
+      { class: 'janela-empresas' },
+      h(
+        'header',
+        { class: 'drawer-topo' },
+        h('div', {}, h('h2', { id: 'novo-titulo' }, e ? `Editar ${e.nome}` : 'Nova empresa'), h('p', { class: 'muted' }, 'Só o nome é obrigatório. O resto dá para completar depois.')),
+        botaoFechar(dlg),
+      ),
+      h(
+        'form',
+        {
+          class: 'form-empresa',
+          onsubmit: enviar(
+            async (d) => {
+              const campos = camposEmpresa(d)
+              if (e) await crm.salvarEmpresa(e.id, campos)
+              else await crm.criarEmpresa(campos)
+              empresasMudaram = true
+              voltar()
+            },
+            e ? 'Cadastro salvo' : empresaAtual ? 'Empresa criada. Para entrar nela, clique em Trocar, no topo.' : 'Empresa criada. Ela aparece nos botões de escolha ao fechar esta janela.',
+            e ? 'Salvando…' : 'Criando…',
+          ),
         },
-      },
-      h('input', { name: 'nome', value: e.nome, required: true, maxlength: '100', autocomplete: 'off', 'aria-label': `Nome da empresa ${e.nome}` }),
-      h('button', {}, 'Renomear'),
-      h('button', { type: 'button', class: 'perigo', onclick: (ev) => excluirEmpresaDaLista(e, ev.currentTarget, lista) }, 'Excluir'),
+        grupo(
+          'Empresa',
+          campo('Nome fantasia (aparece no topo)', 'nome', v.nome, { required: true, maxlength: '100', class: 'largo', autofocus: true }),
+          campo('Razão social', 'razao_social', v.razao_social, { maxlength: '200', class: 'largo' }),
+          h('label', {}, 'CNPJ', cnpj),
+        ),
+        grupo(
+          'Contato',
+          campo('Telefone', 'telefone', v.telefone, { type: 'tel', inputmode: 'tel', maxlength: '50', placeholder: '(11) 3333-4444' }),
+          campo('E-mail', 'email', v.email, { ...EMAIL, placeholder: 'contato@empresa.com.br' }),
+        ),
+        grupo(
+          'Endereço',
+          campo('Rua e número', 'endereco', v.endereco, { maxlength: '200', class: 'largo' }),
+          campo('Complemento', 'complemento', v.complemento, { maxlength: '100' }),
+          campo('Bairro', 'bairro', v.bairro, { maxlength: '100' }),
+          campo('Cidade', 'cidade', v.cidade, { maxlength: '100' }),
+          campoSelect('UF', 'uf', UF, v.uf ?? '', 'Escolha'),
+          campo('CEP', 'cep', v.cep && `${v.cep.slice(0, 5)}-${v.cep.slice(5)}`, { inputmode: 'numeric', maxlength: '9', pattern: '\\d{5}-?\\d{3}', placeholder: '00000-000', title: 'Use os 8 números do CEP' }),
+        ),
+        grupo(
+          'Responsável',
+          h('p', { class: 'muted pequeno largo' }, 'A pessoa de contato na empresa. É dado pessoal: só os administradores veem.'),
+          campo('Nome', 'responsavel', v.responsavel, { maxlength: '100', class: 'largo' }),
+          campo('Telefone', 'responsavel_telefone', v.responsavel_telefone, { type: 'tel', inputmode: 'tel', maxlength: '50' }),
+          campo('E-mail', 'responsavel_email', v.responsavel_email, EMAIL),
+        ),
+        h('label', {}, 'Observações', h('textarea', { name: 'observacoes', maxlength: '2000', rows: '3' }, v.observacoes ?? '')),
+        h('div', { class: 'acoes' }, h('button', { type: 'button', onclick: voltar }, 'Voltar'), h('button', { class: 'primario' }, e ? 'Salvar' : 'Criar empresa')),
+      ),
+      e && zonaExcluir(e, empresas),
     ),
   )
+  dlg.querySelector('[autofocus]').focus()
+}
 
-async function excluirEmpresaDaLista(e, botao, lista) {
+// no fim da edição: o botão só na empresa aberta agora e se ela não for a única; nas outras, como chegar lá
+function zonaExcluir(e, empresas) {
+  const { empresa, motivo } = exclusaoEmpresa({ empresas, atualId: empresaAtual?.id, id: e.id })
+  return h(
+    'section',
+    { class: 'excluir-empresa', 'aria-labelledby': 'excluir-empresa-titulo' },
+    h('h3', { id: 'excluir-empresa-titulo' }, 'Excluir empresa'),
+    motivo
+      ? h('p', { class: 'muted pequeno' }, motivo)
+      : [
+          h('p', { class: 'muted pequeno' }, 'Ela sai da escolha de empresas e quem é dela perde o acesso na hora. Nada é apagado. A confirmação mostra quantos leads e pessoas ela tem e pede o nome dela.'),
+          h('button', { type: 'button', class: 'perigo', onclick: (ev) => excluirEmpresaAberta(empresa, ev.currentTarget) }, `Excluir ${empresa.nome}…`),
+        ],
+  )
+}
+
+// a confirmação conta os leads e quem perde o acesso, e só libera o botão com o nome da empresa digitado igual
+async function excluirEmpresaAberta(e, botao) {
+  let restaurar = carregando(botao, 'Conferindo…')
+  // os números são da empresa aberta, a mesma que vai ser excluída; sem eles, as frases não inventam número
+  const [leads, membros] = await Promise.all([
+    crm.contarLeads().catch((err) => (console.error('leads:', err.message), null)),
+    crm.listarMembros().catch((err) => (console.error('equipe:', err.message), null)),
+  ])
+  restaurar()
   const sim = await confirmar({
     titulo: `Excluir ${e.nome}?`,
-    texto: 'Quem é dela perde o acesso ao sistema na hora. Os leads, o histórico e o mapa dela ficam guardados no CRM online.',
+    texto: 'Ela sai da escolha de empresas e do topo, e ninguém mais trabalha nela pela tela.',
+    lista: avisoExclusaoEmpresa({ leads, membros }),
     acao: 'Excluir empresa',
+    digitar: e.nome,
   })
-  if (!sim) return
-  const restaurar = carregando(botao, 'Excluindo…')
+  if (!sim) return botao.focus()
+  restaurar = carregando(botao, 'Excluindo…')
   try {
     await crm.excluirEmpresa(e.id)
-    toast(`${e.nome} excluída`)
-    empresasMudaram = true
-    carregarEmpresas(lista)
+    // a empresa aberta saiu: a página volta para os botões de escolha
+    esquecerEmpresa()
+    location.reload()
   } catch (err) {
     toast(err.message, 'erro')
     restaurar()
@@ -1199,6 +1290,9 @@ async function iniciar() {
         aviso(souAdmin ? 'Nenhuma empresa ativa no sistema.' : 'Sua empresa não está ativa no sistema. Fale com o administrador.')
       }
     }
+    // com login e sem poder entrar (desativado, fora da equipe, empresa excluída) fica só o aviso e a conta, para sair:
+    // as abas do PC também somem, porque a API do PC confere o mesmo login e recusaria tudo
+    if (!logado) return esconderSistema()
   } else if (config.local) {
     aviso('O CRM online não está ligado neste computador. A prospecção funciona, mas o envio ao kanban fica desativado até a configuração ser concluída.')
   } else {
